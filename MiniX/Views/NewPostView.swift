@@ -2,8 +2,8 @@ import SwiftUI
 
 /*
  * Right column when "New Post" is selected: empty space with the same small composer
- * box at the bottom as replies. Sends the post, then clears the draft and shows
- * "Posted from @…". If X refuses, the draft stays and the error is shown.
+ * box at the bottom as replies. After posting, "Posted from @…" shows for a moment.
+ * The new post also appears in the conversation list as a thread of its own.
  */
 
 struct NewPostView: View {
@@ -11,15 +11,13 @@ struct NewPostView: View {
     @Binding var draft: String
     let onPost: (String) async throws -> Void
 
-    @State private var postedNote: String?
-    @State private var isSending = false
-    @State private var errorMessage: String?
+    @State private var isPostedNoteVisible = false
 
     var body: some View {
         VStack {
             Spacer()
-            if let postedNote {
-                Label(postedNote, systemImage: "checkmark.circle.fill")
+            if isPostedNoteVisible {
+                Label("Posted from @\(accountHandle)", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.secondary)
                     .transition(.opacity)
             }
@@ -32,34 +30,19 @@ struct NewPostView: View {
                 placeholder: "What's happening?",
                 caption: "Posting as @\(accountHandle)",
                 buttonTitle: "Post",
-                isSending: isSending,
-                onSend: post
+                onSend: onPost,
+                onSent: showPostedNote
             )
         }
         .navigationTitle("New Post")
         .navigationSubtitle("Posting as @\(accountHandle)")
-        .alert("Couldn't post", isPresented: .constant(errorMessage != nil)) {
-            Button("OK") { errorMessage = nil }
-        } message: {
-            Text(errorMessage ?? "")
-        }
     }
 
-    private func post() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        isSending = true
+    private func showPostedNote() {
+        withAnimation { isPostedNoteVisible = true }
         Task {
-            do {
-                try await onPost(text)
-                isSending = false
-                draft = ""
-                withAnimation { postedNote = "Posted from @\(accountHandle)" }
-                try? await Task.sleep(for: .seconds(2.5))
-                withAnimation { postedNote = nil }
-            } catch {
-                isSending = false
-                errorMessage = error.localizedDescription
-            }
+            try? await Task.sleep(for: .seconds(2.5))
+            withAnimation { isPostedNoteVisible = false }
         }
     }
 }

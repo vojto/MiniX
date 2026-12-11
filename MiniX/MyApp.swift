@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 @main struct MyApp: App {
@@ -7,5 +8,6 @@ import SwiftUI
                 .frame(minWidth: 900, minHeight: 560)
         }
         .defaultSize(width: 1200, height: 760)
+        .modelContainer(for: [StoredPost.self, StoredUser.self, StoredThread.self, AccountState.self])
     }
 }

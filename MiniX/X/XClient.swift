@@ -4,6 +4,8 @@ import Foundation
  * Calls the X API for one signed-in account.
  * Get one from AccountStore.client(for:), which makes sure the token is fresh.
  * Each method is one API call; errors carry X's own message so they can be shown as-is.
+ * Calls that return posts all return an XTimeline: the posts, plus the people and
+ * parent posts they mention ("includes"), plus the newest ID for "only newer" next time.
  */
 
 struct XUser: Decodable {
@@ -16,6 +18,49 @@ struct XUser: Decodable {
     var avatarURL: URL? {
         profile_image_url.flatMap { URL(string: $0.replacingOccurrences(of: "_normal.", with: "_bigger.")) }
     }
+}
+
+/// One post as X sends it. created_at has fractional seconds ("2026-12-11T08:26:43.000Z").
+struct XPost: Decodable {
+    struct Reference: Decodable {
+        let type: String
+        let id: String
+    }
+    struct Metrics: Decodable {
+        let like_count: Int
+        let retweet_count: Int
+        let reply_count: Int
+        let quote_count: Int
+        let impression_count: Int?
+    }
+
+    let id: String
+    let text: String
+    let author_id: String
+    let conversation_id: String
+    let created_at: Date
+    let referenced_tweets: [Reference]?
+    let public_metrics: Metrics?
+
+    var replyToID: String? { referenced_tweets?.first { $0.type == "replied_to" }?.id }
+}
+
+struct XTimeline: Decodable {
+    struct Includes: Decodable {
+        let users: [XUser]?
+        let tweets: [XPost]?
+    }
+    struct Meta: Decodable {
+        let newest_id: String?
+    }
+
+    let data: [XPost]?
+    let includes: Includes?
+    let meta: Meta?
+
+    var posts: [XPost] { data ?? [] }
+    var allPosts: [XPost] { posts + (includes?.tweets ?? []) }
+    var users: [XUser] { includes?.users ?? [] }
 }
 
 struct XClient {
@@ -31,6 +76,38 @@ struct XClient {
         struct Response: Decodable { let data: XUser }
         let response: Response = try await send("GET", "users/me?user.fields=profile_image_url")
         return response.data
+    }
+
+    /// Fields asked for on every call that returns posts: thread ID, parent post, numbers,
+    /// and the authors of both the posts and their parents, with pictures.
+    private static let postFields = "tweet.fields=created_at,conversation_id,referenced_tweets,public_metrics,author_id"
+        + "&expansions=author_id,referenced_tweets.id,referenced_tweets.id.author_id"
+        + "&user.fields=profile_image_url"
+
+    /// Posts that mention the user. The first sync gets the latest 20; later ones only what's newer.
+    func mentions(of userID: String, since sinceID: String?) async throws -> XTimeline {
+        try await send("GET", "users/\(userID)/mentions?\(Self.pageQuery(since: sinceID))&\(Self.postFields)")
+    }
+
+    /// The user's own posts and replies, without reposts.
+    func posts(by userID: String, since sinceID: String?) async throws -> XTimeline {
+        try await send("GET", "users/\(userID)/tweets?exclude=retweets&\(Self.pageQuery(since: sinceID))&\(Self.postFields)")
+    }
+
+    /// Posts in one thread. X only searches the last 7 days, and sinceID must be from those 7 days too.
+    func thread(_ conversationID: String, since sinceID: String?) async throws -> XTimeline {
+        let since = sinceID.map { "&since_id=\($0)" } ?? ""
+        return try await send("GET", "tweets/search/recent?max_results=100&query=conversation_id:\(conversationID)\(since)&\(Self.postFields)")
+    }
+
+    /// Fresh copies of specific posts, for their latest like and reply counts. Up to 100 IDs.
+    func lookup(_ ids: [String]) async throws -> XTimeline {
+        try await send("GET", "tweets?ids=\(ids.prefix(100).joined(separator: ","))&\(Self.postFields)")
+    }
+
+    private static func pageQuery(since sinceID: String?) -> String {
+        if let sinceID { return "max_results=100&since_id=\(sinceID)" }
+        return "max_results=20"
     }
 
     /// Publishes a post and returns its ID. Pass replyTo to post it as a reply.
@@ -63,8 +140,20 @@ struct XClient {
         guard (200..<300).contains(status) else {
             throw Failure(status: status, message: Self.errorMessage(from: data))
         }
-        return try JSONDecoder().decode(T.self, from: data)
+        return try Self.decoder.decode(T.self, from: data)
     }
+
+    private static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        let withFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let string = try decoder.singleValueContainer().decode(String.self)
+            if let date = try? withFraction.parse(string) { return date }
+            if let date = try? Date.ISO8601FormatStyle().parse(string) { return date }
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Bad date: \(string)"))
+        }
+        return decoder
+    }()
 
     /// X errors come as {"detail": …} or {"errors": [{"message": …}]}; fall back to the raw body.
     private static func errorMessage(from data: Data) -> String {

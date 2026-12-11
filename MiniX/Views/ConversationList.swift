@@ -2,7 +2,7 @@ import SwiftUI
 
 /*
  * Middle column: the pinned "New Post" row, then the account's conversations, newest first.
- * Selecting a row decides what the right column shows. Pure view: MainView owns the data.
+ * Selecting a row decides what the right column shows. Pure view: ThreadListScreen feeds it.
  */
 
 struct ConversationList: View {
@@ -22,7 +22,7 @@ struct ConversationList: View {
                         .tag(ConversationSelection.conversation(conversation.id))
                 }
                 if conversations.isEmpty {
-                    Text("No mentions yet. When someone mentions @\(accountHandle), it shows up here.")
+                    Text("Nothing here yet. Mentions of @\(accountHandle) and your own posts show up here.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
@@ -37,7 +37,7 @@ struct ConversationList: View {
 
 #Preview {
     ConversationList(
-        conversations: SampleStore().conversations(for: "vojto"),
+        conversations: SampleData.conversations,
         newPostDraft: "",
         accountHandle: "vojto",
         selection: .constant(.newPost)

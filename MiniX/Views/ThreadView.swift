@@ -9,7 +9,9 @@ struct ThreadView: View {
     let conversation: Conversation
     let accountHandle: String
     @Binding var draft: String
-    let onReply: () -> Void
+    var isUpdating = false
+    /// Called with the text and the ID of the post being replied to.
+    let onReply: (String, String) async throws -> Void
 
     var body: some View {
         ScrollView {
@@ -25,20 +27,25 @@ struct ThreadView: View {
         .safeAreaInset(edge: .bottom) {
             ComposerBox(
                 text: $draft,
-                placeholder: "Reply to @\(conversation.person.handle)",
+                placeholder: "Reply to @\(conversation.replyTarget?.author.handle ?? conversation.person.handle)",
                 caption: "Replying as @\(accountHandle)",
                 buttonTitle: "Reply",
-                onSend: onReply
+                onSend: { text in try await onReply(text, conversation.replyTarget?.id ?? conversation.id) }
             )
         }
+        .toolbar {
+            if isUpdating {
+                ProgressView().controlSize(.small)
+            }
+        }
         .navigationTitle(conversation.person.name)
-        .navigationSubtitle("@\(conversation.person.handle) mentioned @\(accountHandle)")
+        .navigationSubtitle("@\(conversation.person.handle)")
     }
 }
 
 #Preview {
     NavigationStack {
-        ThreadView(conversation: SampleStore().conversations[0], accountHandle: "vojto", draft: .constant(""), onReply: {})
+        ThreadView(conversation: SampleData.conversations[0], accountHandle: "vojto", draft: .constant(""), onReply: { _, _ in })
     }
     .frame(width: 700, height: 600)
 }

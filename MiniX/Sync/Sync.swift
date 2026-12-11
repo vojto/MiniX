@@ -1,0 +1,176 @@
+import Foundation
+import SwiftData
+
+/*
+ * The only code that talks to X about posts. It writes what X returns into the
+ * local database, and the screens update from there.
+ *
+ * - refresh: new mentions and new own posts since last time (cheap when nothing is new).
+ * - refreshThread: when a thread is opened, its new replies and fresh like counts,
+ *   at most once per 5 minutes per thread.
+ * - post / reply: send to X, then save the new post right away.
+ *
+ * Thread rules: a mention always gets a thread. Your own post gets a thread only if it
+ * starts one; your replies join threads that already exist, so quick replies on other
+ * people's posts don't fill the list.
+ */
+
+struct Sync {
+    let context: ModelContext
+    let accountStore: AccountStore
+
+    static let threadRefreshInterval: TimeInterval = 5 * 60
+    /// X's search only reaches 7 days back; stay a little inside that for since_id.
+    static let searchWindow: TimeInterval = 6.5 * 24 * 3600
+
+    // MARK: Refresh
+
+    func refresh(_ accountID: String) async throws {
+        let client = try await accountStore.client(for: accountID)
+        let state = try accountState(accountID)
+        let isFirstSync = !state.hasSynced
+
+        let mentions = try await client.mentions(of: accountID, since: state.newestMentionID)
+        try save(mentions)
+        for post in mentions.posts {
+            let thread = try thread(accountID, post.conversation_id, createAt: post.created_at)
+            thread.lastActivityAt = max(thread.lastActivityAt, post.created_at)
+            if !isFirstSync { thread.isUnread = true }
+        }
+        if let newest = mentions.meta?.newest_id { state.newestMentionID = newest }
+
+        let own = try await client.posts(by: accountID, since: state.newestOwnPostID)
+        try save(own)
+        for post in own.posts {
+            let isRoot = post.id == post.conversation_id
+            if let thread = try isRoot ? thread(accountID, post.conversation_id, createAt: post.created_at) : existingThread(accountID, post.conversation_id) {
+                thread.lastActivityAt = max(thread.lastActivityAt, post.created_at)
+            }
+        }
+        if let newest = own.meta?.newest_id { state.newestOwnPostID = newest }
+
+        try context.save()
+    }
+
+    func refreshThread(_ accountID: String, _ conversationID: String) async throws {
+        guard let thread = try existingThread(accountID, conversationID) else { return }
+        if let last = thread.lastFetchedAt, Date.now.timeIntervalSince(last) < Self.threadRefreshInterval { return }
+
+        let client = try await accountStore.client(for: accountID)
+        let posts = try context.fetch(FetchDescriptor<StoredPost>(
+            predicate: #Predicate { $0.conversationID == conversationID },
+            sortBy: [SortDescriptor(\.createdAt)]
+        ))
+
+        // New replies. Only "newer than X" when X is recent enough for X's search to accept it.
+        let newest = posts.last
+        let sinceID = newest.flatMap { Date.now.timeIntervalSince($0.createdAt) < Self.searchWindow ? $0.id : nil }
+        let replies = try await client.thread(conversationID, since: sinceID)
+        try save(replies)
+
+        // Fresh numbers for the first post and your own posts: those are the ones you care about.
+        let ids = Set([conversationID] + posts.filter { $0.authorID == accountID }.map(\.id))
+        try save(try await client.lookup(Array(ids)))
+
+        if let latest = replies.posts.map(\.created_at).max() {
+            thread.lastActivityAt = max(thread.lastActivityAt, latest)
+        }
+        thread.lastFetchedAt = .now
+        try context.save()
+    }
+
+    // MARK: Sending
+
+    /// Posts something new and adds it to the list as a thread of its own.
+    func post(_ text: String, from accountID: String) async throws {
+        let id = try await accountStore.client(for: accountID).createPost(text: text)
+        context.insert(StoredPost(id: id, conversationID: id, authorID: accountID, text: text, createdAt: .now, replyToID: nil))
+        _ = try thread(accountID, id, createAt: .now)
+        try context.save()
+    }
+
+    /// Replies to one post in a thread. The thread screen picks which post (Conversation.replyTarget).
+    func reply(_ text: String, to replyTo: String, in conversationID: String, from accountID: String) async throws {
+        let id = try await accountStore.client(for: accountID).createPost(text: text, replyTo: replyTo)
+        context.insert(StoredPost(id: id, conversationID: conversationID, authorID: accountID, text: text, createdAt: .now, replyToID: replyTo))
+        try existingThread(accountID, conversationID)?.lastActivityAt = .now
+        try context.save()
+    }
+
+    // MARK: Accounts
+
+    /// Removes an account's threads and refresh state. Posts stay: other accounts may show them.
+    func forget(_ accountID: String) throws {
+        try context.delete(model: StoredThread.self, where: #Predicate { $0.accountID == accountID })
+        try context.delete(model: AccountState.self, where: #Predicate { $0.accountID == accountID })
+        try context.save()
+    }
+
+    func accountState(_ accountID: String) throws -> AccountState {
+        if let state = try context.fetch(FetchDescriptor<AccountState>(predicate: #Predicate { $0.accountID == accountID })).first {
+            return state
+        }
+        let state = AccountState(accountID: accountID)
+        context.insert(state)
+        return state
+    }
+
+    // MARK: Saving
+
+    /// Inserts or updates every post and user in a timeline. Edits replace the text,
+    /// and the like/reply numbers are always the latest X sent.
+    private func save(_ timeline: XTimeline) throws {
+        let users = timeline.users
+        let userIDs = users.map(\.id)
+        var storedUsers = Dictionary(
+            try context.fetch(FetchDescriptor<StoredUser>(predicate: #Predicate { userIDs.contains($0.id) })).map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        for user in users {
+            if let stored = storedUsers[user.id] {
+                stored.name = user.name
+                stored.handle = user.username
+                stored.avatarURL = user.avatarURL
+            } else {
+                let stored = StoredUser(id: user.id, name: user.name, handle: user.username, avatarURL: user.avatarURL)
+                context.insert(stored)
+                storedUsers[user.id] = stored
+            }
+        }
+
+        let posts = timeline.allPosts
+        let postIDs = posts.map(\.id)
+        var storedPosts = Dictionary(
+            try context.fetch(FetchDescriptor<StoredPost>(predicate: #Predicate { postIDs.contains($0.id) })).map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        for post in posts {
+            let stored = storedPosts[post.id] ?? {
+                let new = StoredPost(id: post.id, conversationID: post.conversation_id, authorID: post.author_id, text: post.text, createdAt: post.created_at, replyToID: post.replyToID)
+                context.insert(new)
+                storedPosts[post.id] = new
+                return new
+            }()
+            stored.text = post.text
+            if let metrics = post.public_metrics {
+                stored.likeCount = metrics.like_count
+                stored.repostCount = metrics.retweet_count
+                stored.replyCount = metrics.reply_count
+                stored.quoteCount = metrics.quote_count
+                stored.viewCount = metrics.impression_count ?? stored.viewCount
+            }
+        }
+    }
+
+    private func existingThread(_ accountID: String, _ conversationID: String) throws -> StoredThread? {
+        let key = StoredThread.key(accountID: accountID, conversationID: conversationID)
+        return try context.fetch(FetchDescriptor<StoredThread>(predicate: #Predicate { $0.key == key })).first
+    }
+
+    private func thread(_ accountID: String, _ conversationID: String, createAt date: Date) throws -> StoredThread {
+        if let existing = try existingThread(accountID, conversationID) { return existing }
+        let thread = StoredThread(accountID: accountID, conversationID: conversationID, lastActivityAt: date)
+        context.insert(thread)
+        return thread
+    }
+}

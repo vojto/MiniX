@@ -3,13 +3,14 @@ import SwiftUI
 /*
  * One conversation in the middle column: unread dot, avatar, name, time and a
  * two-line preview of the latest post. Unread conversations get a bold name.
+ * Threads you started also show your post's numbers (likes, replies…).
  */
 
 struct ConversationRow: View {
     let conversation: Conversation
 
     private var snippet: String {
-        let last = conversation.lastPost
+        guard let last = conversation.lastPost else { return "" }
         return last.isMine ? "You: \(last.text)" : last.text
     }
 
@@ -20,20 +21,26 @@ struct ConversationRow: View {
                 .frame(width: 8, height: 8)
                 .padding(.top, 14)
                 .accessibilityLabel(conversation.isUnread ? "Unread" : "")
-            Avatar(name: conversation.person.name, handle: conversation.person.handle)
+            Avatar(name: conversation.person.name, handle: conversation.person.handle, imageURL: conversation.person.avatarURL)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(conversation.person.name)
                         .fontWeight(conversation.isUnread ? .bold : .medium)
                         .lineLimit(1)
                     Spacer()
-                    Text(conversation.lastPost.date.shortAgo)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if let date = conversation.lastPost?.date {
+                        Text(date.shortAgo)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Text(snippet)
                     .foregroundStyle(conversation.isUnread ? .primary : .secondary)
                     .lineLimit(2)
+                if let root = conversation.myRootPost {
+                    PostStatsRow(stats: root.stats)
+                        .padding(.top, 2)
+                }
             }
         }
         .padding(.vertical, 6)
@@ -41,8 +48,8 @@ struct ConversationRow: View {
 }
 
 #Preview {
-    List(SampleStore().conversations(for: "vojto")) { conversation in
+    List(SampleData.conversations) { conversation in
         ConversationRow(conversation: conversation)
     }
-    .frame(width: 340, height: 400)
+    .frame(width: 340, height: 300)
 }

@@ -1,9 +1,10 @@
 import SwiftUI
 
 /*
- * The small rounded text box used for both replies and new posts, so both look the same.
+ * The small rounded text box used for both replies and new posts, so both look and act the same.
  * Shows a caption ("Replying as @vojto"), a 280-character counter and the send button.
- * ⌘↩ sends. The button stays disabled while the text is empty, too long, or being sent.
+ * ⌘↩ sends. While sending, the button is disabled and a spinner shows. On success the text
+ * clears and onSent runs; if X refuses, the text stays and the error is shown.
  */
 
 struct ComposerBox: View {
@@ -11,14 +12,17 @@ struct ComposerBox: View {
     let placeholder: String
     let caption: String
     let buttonTitle: String
-    var isSending = false
-    let onSend: () -> Void
+    let onSend: (String) async throws -> Void
+    var onSent: () -> Void = {}
+
+    @State private var isSending = false
+    @State private var errorMessage: String?
 
     static let characterLimit = 280
 
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var remaining: Int { Self.characterLimit - text.count }
-    private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var isSendDisabled: Bool { isEmpty || remaining < 0 || isSending }
+    private var isSendDisabled: Bool { trimmed.isEmpty || remaining < 0 || isSending }
 
     private var counterColor: Color {
         if remaining < 0 { return .red }
@@ -52,7 +56,7 @@ struct ComposerBox: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(counterColor)
                     .monospacedDigit()
-                Button(buttonTitle, action: onSend)
+                Button(buttonTitle, action: send)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(isSendDisabled)
@@ -62,10 +66,30 @@ struct ComposerBox: View {
         .background(.background, in: .rect(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
         .padding(16)
+        .alert("Couldn't send", isPresented: .constant(errorMessage != nil)) {
+            Button("OK") { errorMessage = nil }
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    private func send() {
+        let message = trimmed
+        isSending = true
+        Task {
+            do {
+                try await onSend(message)
+                text = ""
+                onSent()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            isSending = false
+        }
     }
 }
 
 #Preview {
-    ComposerBox(text: .constant(""), placeholder: "Reply to @alicechen", caption: "Replying as @vojto", buttonTitle: "Reply", onSend: {})
+    ComposerBox(text: .constant(""), placeholder: "Reply to @alicechen", caption: "Replying as @vojto", buttonTitle: "Reply", onSend: { _ in })
         .frame(width: 600)
 }

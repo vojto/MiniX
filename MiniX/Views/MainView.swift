@@ -1,45 +1,48 @@
 import AuthenticationServices
+import SwiftData
 import SwiftUI
 
 /*
  * The app's main window: Mail-style three columns.
- * Accounts on the left, the selected account's conversations in the middle, and
- * either the open thread or the new-post box on the right. Owns the selection
- * state and wires the plain views to the account store (real X accounts) and
- * the sample store (conversations, until mentions are synced).
+ * Accounts on the left, the selected account's threads in the middle, and either the
+ * open thread or the new-post box on the right. Owns selection, refresh and sign-in;
+ * the columns read their data from the database through ThreadListScreen and ThreadScreen.
+ * Refresh runs at launch, after signing in, and on ⌘R. Never on a timer: X charges per read.
  */
 
 struct MainView: View {
     @State private var accountStore = AccountStore()
-    @State private var store = SampleStore()
     @State private var selectedAccountID: String?
     /// Each account remembers what was open in it, like Mail remembers per mailbox.
     @State private var selectionByAccount: [String: ConversationSelection] = [:]
+    @State private var isRefreshing = false
     @State private var errorMessage: String?
+
+    @Query private var threads: [StoredThread]
+    @Query private var states: [AccountState]
+    @Environment(\.modelContext) private var context
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
+
+    private var sync: Sync { Sync(context: context, accountStore: accountStore) }
 
     private var account: Account? {
         accountStore.accounts.first { $0.id == selectedAccountID }
+    }
+
+    private var unreadCounts: [String: Int] {
+        threads.filter(\.isUnread).reduce(into: [:]) { counts, thread in counts[thread.accountID, default: 0] += 1 }
     }
 
     private var selection: Binding<ConversationSelection?> {
         Binding(
             get: { selectedAccountID.flatMap { selectionByAccount[$0] } ?? .newPost },
             set: { newValue in
-                guard let id = selectedAccountID else { return }
-                selectionByAccount[id] = newValue
+                guard let accountID = selectedAccountID else { return }
+                selectionByAccount[accountID] = newValue
                 if case .conversation(let conversationID) = newValue {
-                    store.markRead(conversationID)
+                    markRead(accountID, conversationID)
                 }
             }
-        )
-    }
-
-    private func draft(for account: Account, _ selection: ConversationSelection) -> Binding<String> {
-        let key = SampleStore.DraftKey(accountID: account.id, selection: selection)
-        return Binding(
-            get: { store.drafts[key] ?? "" },
-            set: { store.drafts[key] = $0 }
         )
     }
 
@@ -47,7 +50,7 @@ struct MainView: View {
         NavigationSplitView {
             AccountsSidebar(
                 accounts: accountStore.accounts,
-                unreadCounts: Dictionary(uniqueKeysWithValues: accountStore.accounts.map { ($0.id, store.unreadCount(for: $0.id)) }),
+                unreadCounts: unreadCounts,
                 selection: $selectedAccountID,
                 onAddAccount: addAccount,
                 onSignOut: signOut
@@ -56,18 +59,17 @@ struct MainView: View {
         } content: {
             Group {
                 if let account {
-                    ConversationList(
-                        conversations: store.conversations(for: account.id),
-                        newPostDraft: draft(for: account, .newPost).wrappedValue,
-                        accountHandle: account.handle,
-                        selection: selection
-                    )
-                    .navigationTitle("Mentions")
-                    .navigationSubtitle("@\(account.handle)")
-                    .toolbar {
-                        Button("Refresh", systemImage: "arrow.clockwise") {} // Step 3: runs the sync.
-                            .keyboardShortcut("r")
-                    }
+                    ThreadListScreen(account: account, selection: selection)
+                        .navigationTitle("Mentions")
+                        .navigationSubtitle("@\(account.handle)")
+                        .toolbar {
+                            if isRefreshing {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Button("Refresh", systemImage: "arrow.clockwise") { Task { await refreshAll() } }
+                                    .keyboardShortcut("r")
+                            }
+                        }
                 } else {
                     ContentUnavailableView {
                         Label("No Accounts", systemImage: "person.crop.circle.badge.plus")
@@ -84,8 +86,9 @@ struct MainView: View {
                 detail(for: account)
             }
         }
-        .onAppear {
+        .task {
             if selectedAccountID == nil { selectedAccountID = accountStore.accounts.first?.id }
+            await refreshAll()
         }
         .alert("Something went wrong", isPresented: .constant(errorMessage != nil)) {
             Button("OK") { errorMessage = nil }
@@ -96,21 +99,46 @@ struct MainView: View {
 
     @ViewBuilder
     private func detail(for account: Account) -> some View {
-        let current = selection.wrappedValue ?? .newPost
-        switch current {
+        switch selection.wrappedValue ?? .newPost {
         case .newPost:
-            NewPostView(accountHandle: account.handle, draft: draft(for: account, .newPost)) { text in
-                _ = try await accountStore.client(for: account.id).createPost(text: text)
+            NewPostView(accountHandle: account.handle, draft: newPostDraft(for: account)) { text in
+                try await sync.post(text, from: account.id)
             }
             .id(account.id)
-        case .conversation(let id):
-            if let conversation = store.conversations.first(where: { $0.id == id }) {
-                let draft = draft(for: account, current)
-                ThreadView(conversation: conversation, accountHandle: account.handle, draft: draft) {
-                    store.reply(to: id, text: draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines), as: account)
-                    draft.wrappedValue = ""
-                }
-                .id(id)
+        case .conversation(let conversationID):
+            ThreadScreen(account: account, conversationID: conversationID, sync: sync) { error in
+                errorMessage = error.localizedDescription
+            }
+            .id("\(account.id)|\(conversationID)")
+        }
+    }
+
+    private func newPostDraft(for account: Account) -> Binding<String> {
+        Binding(
+            get: { states.first { $0.accountID == account.id }?.newPostDraft ?? "" },
+            set: { newValue in
+                guard let state = try? sync.accountState(account.id) else { return }
+                state.newPostDraft = newValue
+            }
+        )
+    }
+
+    private func markRead(_ accountID: String, _ conversationID: String) {
+        let key = StoredThread.key(accountID: accountID, conversationID: conversationID)
+        guard let thread = threads.first(where: { $0.key == key }), thread.isUnread else { return }
+        thread.isUnread = false
+        try? context.save()
+    }
+
+    private func refreshAll() async {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+        for account in accountStore.accounts {
+            do {
+                try await sync.refresh(account.id)
+            } catch {
+                errorMessage = "Couldn't refresh @\(account.handle): \(error.localizedDescription)"
             }
         }
     }
@@ -120,6 +148,7 @@ struct MainView: View {
             do {
                 let account = try await accountStore.signIn(using: webAuthenticationSession)
                 selectedAccountID = account.id
+                try await sync.refresh(account.id)
             } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
                 // Closing the sign-in window isn't an error.
             } catch {
@@ -131,14 +160,10 @@ struct MainView: View {
     private func signOut(_ account: Account) {
         do {
             try accountStore.signOut(account.id)
+            try sync.forget(account.id)
             if selectedAccountID == account.id { selectedAccountID = accountStore.accounts.first?.id }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
-}
-
-#Preview {
-    MainView()
-        .frame(width: 1200, height: 760)
 }
