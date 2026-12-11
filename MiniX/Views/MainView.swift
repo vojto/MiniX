@@ -54,6 +54,7 @@ struct MainView: View {
                 unreadCounts: unreadCounts,
                 selection: $selectedAccountID,
                 onAddAccount: addAccount,
+                onArchiveAll: archiveAll,
                 onSignOut: signOut
             )
             .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
@@ -130,6 +131,15 @@ struct MainView: View {
                 state.newPostDraft = newValue
             }
         )
+    }
+
+    private func archiveAll(_ account: Account) {
+        do {
+            try sync.archiveAll(account.id)
+            selectionByAccount[account.id] = .newPost
+        } catch {
+            show("Couldn't archive the threads: \(error.localizedDescription)")
+        }
     }
 
     private func markRead(_ accountID: String, _ conversationID: String) {

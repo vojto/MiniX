@@ -6,6 +6,9 @@ import SwiftData
  * A thread exists because someone mentioned the account in it, or the account started it.
  * Holds the per-account bits the posts don't: unread flag, reply draft, and when it was
  * last updated from X (opening a thread updates it at most every 5 minutes).
+ *
+ * Archived threads are hidden. One comes back on its own when there's something new in it
+ * for you: a new mention, or a new post of yours.
  */
 
 @Model final class StoredThread {
@@ -15,6 +18,7 @@ import SwiftData
     var conversationID: String
     var lastActivityAt: Date
     var isUnread = false
+    var isArchived = false
     var draft = ""
     var lastFetchedAt: Date?
 

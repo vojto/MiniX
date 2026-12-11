@@ -9,6 +9,7 @@ import SwiftData
  * - refreshThread: when a thread is opened, its new replies and fresh like counts,
  *   at most once per 5 minutes per thread.
  * - post / reply: send to X, then save the new post right away.
+ * - archiveAll: hides all of an account's threads; new activity brings one back.
  *
  * Thread rules: a mention always gets a thread, and so does every conversation you posted
  * in, including your replies to other people's posts. The thread starts with their post.
@@ -37,6 +38,7 @@ struct Sync {
             if try existingThread(accountID, post.conversation_id) == nil { newThreads += 1 }
             let thread = try thread(accountID, post.conversation_id, createAt: post.created_at)
             thread.lastActivityAt = max(thread.lastActivityAt, post.created_at)
+            thread.isArchived = false
             if !isFirstSync && !thread.isUnread { thread.isUnread = true; markedUnread += 1 }
         }
         if let newest = mentions.meta?.newest_id { state.newestMentionID = newest }
@@ -48,6 +50,7 @@ struct Sync {
         for post in own.posts {
             if let thread = try existingThread(accountID, post.conversation_id) {
                 thread.lastActivityAt = max(thread.lastActivityAt, post.created_at)
+                thread.isArchived = false
             }
         }
 
@@ -145,6 +148,17 @@ struct Sync {
     }
 
     // MARK: Accounts
+
+    /// Hides all of an account's threads, to start from a clean list. Nothing changes on X.
+    func archiveAll(_ accountID: String) throws {
+        let threads = try context.fetch(FetchDescriptor<StoredThread>(predicate: #Predicate { $0.accountID == accountID && !$0.isArchived }))
+        for thread in threads {
+            thread.isArchived = true
+            thread.isUnread = false
+        }
+        try context.save()
+        Log.info("sync", "Archived \(threads.count) thread(s) for \(accountID)")
+    }
 
     /// Removes an account's threads and refresh state. Posts stay: other accounts may show them.
     func forget(_ accountID: String) throws {

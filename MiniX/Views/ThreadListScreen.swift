@@ -22,7 +22,7 @@ struct ThreadListScreen: View {
         _selection = selection
         self.onDelete = onDelete
         let accountID = account.id
-        _threads = Query(filter: #Predicate<StoredThread> { $0.accountID == accountID }, sort: \.lastActivityAt, order: .reverse)
+        _threads = Query(filter: #Predicate<StoredThread> { $0.accountID == accountID && !$0.isArchived }, sort: \.lastActivityAt, order: .reverse)
         _states = Query(filter: #Predicate<AccountState> { $0.accountID == accountID })
     }
 
