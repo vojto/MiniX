@@ -144,6 +144,9 @@ struct XClient {
         let data: Data, response: URLResponse
         do {
             (data, response) = try await URLSession.shared.data(for: request)
+        } catch where Task.isCancelled {
+            Log.info("x", "\(name) cancelled after \(Self.ms(since: started))")
+            throw error
         } catch {
             Log.error("x", "\(name) failed after \(Self.ms(since: started)): \(error.localizedDescription)")
             throw error
