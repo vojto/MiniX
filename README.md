@@ -18,7 +18,7 @@ Builds the Release app, replaces `/Applications/MiniX.app` and opens it. Sign-in
 
 ## Icon
 
-Made from `design/icon-ideas/3-bubble-stack.png`. To switch to another picture:
+Made from `design/icon-ideas/1-reply-bubble.png`. To switch to another picture:
 
 ```bash
 uv run --with pillow python tools/make-icon.py design/icon-ideas/<file>.png MiniX/Assets.xcassets/AppIcon.appiconset
