@@ -82,6 +82,7 @@ struct ComposerBox: View {
                 text = ""
                 onSent()
             } catch {
+                Log.error("ui", "\(buttonTitle) failed: \(error.localizedDescription)")
                 errorMessage = error.localizedDescription
             }
             isSending = false

@@ -29,13 +29,16 @@ struct Sync {
         let client = try await accountStore.client(for: accountID)
         let state = try accountState(accountID)
         let isFirstSync = !state.hasSynced
+        let started = Date.now
+        var newThreads = 0, markedUnread = 0
 
         let mentions = try await client.mentions(of: accountID, since: state.newestMentionID)
         try save(mentions)
         for post in mentions.posts {
+            if try existingThread(accountID, post.conversation_id) == nil { newThreads += 1 }
             let thread = try thread(accountID, post.conversation_id, createAt: post.created_at)
             thread.lastActivityAt = max(thread.lastActivityAt, post.created_at)
-            if !isFirstSync { thread.isUnread = true }
+            if !isFirstSync && !thread.isUnread { thread.isUnread = true; markedUnread += 1 }
         }
         if let newest = mentions.meta?.newest_id { state.newestMentionID = newest }
 
@@ -43,6 +46,7 @@ struct Sync {
         try save(own)
         for post in own.posts {
             let isRoot = post.id == post.conversation_id
+            if isRoot, try existingThread(accountID, post.conversation_id) == nil { newThreads += 1 }
             if let thread = try isRoot ? thread(accountID, post.conversation_id, createAt: post.created_at) : existingThread(accountID, post.conversation_id) {
                 thread.lastActivityAt = max(thread.lastActivityAt, post.created_at)
             }
@@ -50,11 +54,18 @@ struct Sync {
         if let newest = own.meta?.newest_id { state.newestOwnPostID = newest }
 
         try context.save()
+        Log.info("sync", "Refreshed \(accountID)\(isFirstSync ? " (first sync)" : ""): \(mentions.posts.count) new mention(s), \(own.posts.count) new own post(s), \(newThreads) new thread(s), \(markedUnread) marked unread, in \(Int(Date.now.timeIntervalSince(started) * 1000)) ms")
     }
 
     func refreshThread(_ accountID: String, _ conversationID: String) async throws {
-        guard let thread = try existingThread(accountID, conversationID) else { return }
-        if let last = thread.lastFetchedAt, Date.now.timeIntervalSince(last) < Self.threadRefreshInterval { return }
+        guard let thread = try existingThread(accountID, conversationID) else {
+            Log.error("sync", "Opened thread \(conversationID) but it isn't in the database")
+            return
+        }
+        if let last = thread.lastFetchedAt, Date.now.timeIntervalSince(last) < Self.threadRefreshInterval {
+            Log.info("sync", "Thread \(conversationID): skipped, updated \(Int(Date.now.timeIntervalSince(last))) s ago")
+            return
+        }
 
         let client = try await accountStore.client(for: accountID)
         let posts = try context.fetch(FetchDescriptor<StoredPost>(
@@ -77,6 +88,7 @@ struct Sync {
         }
         thread.lastFetchedAt = .now
         try context.save()
+        Log.info("sync", "Thread \(conversationID): \(posts.count) post(s) before, \(replies.posts.count) from search (since_id \(sinceID == nil ? "not used" : "used")), \(ids.count) number(s) refreshed")
     }
 
     // MARK: Sending
@@ -87,6 +99,7 @@ struct Sync {
         context.insert(StoredPost(id: id, conversationID: id, authorID: accountID, text: text, createdAt: .now, replyToID: nil))
         _ = try thread(accountID, id, createAt: .now)
         try context.save()
+        Log.info("sync", "Posted \(id) from \(accountID), \(text.count) chars")
     }
 
     /// Replies to one post in a thread. The thread screen picks which post (Conversation.replyTarget).
@@ -95,6 +108,7 @@ struct Sync {
         context.insert(StoredPost(id: id, conversationID: conversationID, authorID: accountID, text: text, createdAt: .now, replyToID: replyTo))
         try existingThread(accountID, conversationID)?.lastActivityAt = .now
         try context.save()
+        Log.info("sync", "Replied \(id) to \(replyTo) in thread \(conversationID) from \(accountID), \(text.count) chars")
     }
 
     // MARK: Accounts

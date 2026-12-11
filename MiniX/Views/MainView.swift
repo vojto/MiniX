@@ -40,6 +40,7 @@ struct MainView: View {
                 guard let accountID = selectedAccountID else { return }
                 selectionByAccount[accountID] = newValue
                 if case .conversation(let conversationID) = newValue {
+                    Log.info("ui", "Opened thread \(conversationID)")
                     markRead(accountID, conversationID)
                 }
             }
@@ -107,7 +108,7 @@ struct MainView: View {
             .id(account.id)
         case .conversation(let conversationID):
             ThreadScreen(account: account, conversationID: conversationID, sync: sync) { error in
-                errorMessage = error.localizedDescription
+                show("Couldn't update the thread: \(error.localizedDescription)")
             }
             .id("\(account.id)|\(conversationID)")
         }
@@ -134,11 +135,12 @@ struct MainView: View {
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
+        Log.info("ui", "Refreshing \(accountStore.accounts.count) account(s)")
         for account in accountStore.accounts {
             do {
                 try await sync.refresh(account.id)
             } catch {
-                errorMessage = "Couldn't refresh @\(account.handle): \(error.localizedDescription)"
+                show("Couldn't refresh @\(account.handle): \(error.localizedDescription)")
             }
         }
     }
@@ -150,9 +152,9 @@ struct MainView: View {
                 selectedAccountID = account.id
                 try await sync.refresh(account.id)
             } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
-                // Closing the sign-in window isn't an error.
+                Log.info("accounts", "Sign-in window closed without signing in")
             } catch {
-                errorMessage = error.localizedDescription
+                show("Couldn't add the account: \(error.localizedDescription)")
             }
         }
     }
@@ -163,7 +165,13 @@ struct MainView: View {
             try sync.forget(account.id)
             if selectedAccountID == account.id { selectedAccountID = accountStore.accounts.first?.id }
         } catch {
-            errorMessage = error.localizedDescription
+            show("Couldn't sign out: \(error.localizedDescription)")
         }
+    }
+
+    /// Shows an error alert and writes it to the log, so the daily log review sees what users saw.
+    private func show(_ message: String) {
+        Log.error("ui", "Alert: \(message)")
+        errorMessage = message
     }
 }

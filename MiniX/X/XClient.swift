@@ -126,6 +126,10 @@ struct XClient {
         return response.data.id
     }
 
+    private static func ms(since date: Date) -> String {
+        "\(Int(Date.now.timeIntervalSince(date) * 1000)) ms"
+    }
+
     private func send<T: Decodable>(_ method: String, _ path: String, body: (some Encodable)? = String?.none) async throws -> T {
         var request = URLRequest(url: URL(string: path, relativeTo: XConfig.apiBaseURL)!)
         request.httpMethod = method
@@ -135,12 +139,31 @@ struct XClient {
             request.httpBody = try JSONEncoder().encode(body)
         }
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
-            throw Failure(status: status, message: Self.errorMessage(from: data))
+        let started = Date.now
+        let name = "\(method) \(path.split(separator: "?").first ?? "")"
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            Log.error("x", "\(name) failed after \(Self.ms(since: started)): \(error.localizedDescription)")
+            throw error
         }
-        return try Self.decoder.decode(T.self, from: data)
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        // How many calls of this kind X still allows in the current 15-minute window.
+        let remaining = http?.value(forHTTPHeaderField: "x-rate-limit-remaining").map { " limit-left=\($0)" } ?? ""
+        guard (200..<300).contains(status) else {
+            let message = Self.errorMessage(from: data)
+            Log.error("x", "\(name) → \(status) in \(Self.ms(since: started))\(remaining): \(message)")
+            throw Failure(status: status, message: message)
+        }
+        Log.info("x", "\(name) → \(status) in \(Self.ms(since: started)), \(data.count) bytes\(remaining)")
+        do {
+            return try Self.decoder.decode(T.self, from: data)
+        } catch {
+            Log.error("x", "\(name): couldn't read X's answer: \(error)")
+            throw error
+        }
     }
 
     private static let decoder: JSONDecoder = {

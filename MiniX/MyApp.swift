@@ -2,6 +2,10 @@ import SwiftData
 import SwiftUI
 
 @main struct MyApp: App {
+    init() {
+        Log.start()
+    }
+
     var body: some Scene {
         WindowGroup {
             MainView()

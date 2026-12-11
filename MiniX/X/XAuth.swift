@@ -100,11 +100,13 @@ enum XAuth {
 
         guard status == 200, let body = try? JSONDecoder().decode(TokenResponse.self, from: data) else {
             let error = try? JSONDecoder().decode(ErrorResponse.self, from: data)
+            Log.error("auth", "Token request (\(fields["grant_type"] ?? "?")) → \(status): \(error?.error ?? "unreadable answer")")
             throw Failure(message: "X login error (\(status)): \(error?.error_description ?? error?.error ?? String(decoding: data, as: UTF8.self))")
         }
         guard let refreshToken = body.refresh_token else {
             throw Failure(message: "X didn't send a refresh token, so the login would expire in 2 hours.")
         }
+        Log.info("auth", "Got new tokens (\(fields["grant_type"] ?? "?")), valid for \(Int(body.expires_in / 60)) min")
         return XTokens(accessToken: body.access_token, refreshToken: refreshToken, expiresAt: .now.addingTimeInterval(body.expires_in))
     }
 
