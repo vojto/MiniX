@@ -54,7 +54,7 @@ struct MainView: View {
                 unreadCounts: unreadCounts,
                 selection: $selectedAccountID,
                 onAddAccount: addAccount,
-                onArchiveAll: archiveAll,
+                onArchiveAll: { archive($0) },
                 onSignOut: signOut
             )
             .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
@@ -63,6 +63,8 @@ struct MainView: View {
                 if let account {
                     ThreadListScreen(account: account, selection: selection) { conversationID in
                         delete(conversationID, in: conversationID, from: account)
+                    } onArchive: { conversationID in
+                        archive(account, only: conversationID)
                     }
                         .navigationTitle("Mentions")
                         .navigationSubtitle("@\(account.handle)")
@@ -133,12 +135,16 @@ struct MainView: View {
         )
     }
 
-    private func archiveAll(_ account: Account) {
+    /// Archives one thread, or all of the account's. If the open thread goes, New Post shows.
+    private func archive(_ account: Account, only conversationID: String? = nil) {
         do {
-            try sync.archiveAll(account.id)
-            selectionByAccount[account.id] = .newPost
+            try sync.archive(account.id, only: conversationID)
+            let wasOpen = conversationID.map { selectionByAccount[account.id] == .conversation($0) } ?? true
+            if wasOpen {
+                selectionByAccount[account.id] = .newPost
+            }
         } catch {
-            show("Couldn't archive the threads: \(error.localizedDescription)")
+            show("Couldn't archive: \(error.localizedDescription)")
         }
     }
 

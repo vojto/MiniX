@@ -12,6 +12,8 @@ struct ConversationList: View {
     @Binding var selection: ConversationSelection?
     /// Called after you confirm deleting a thread you started, with its ID (= its first post's ID).
     var onDelete: (String) -> Void = { _ in }
+    /// Called with a thread's ID to hide it from the list until there's something new in it.
+    var onArchive: (String) -> Void = { _ in }
 
     @State private var threadToDelete: Conversation?
     @Environment(\.openURL) private var openURL
@@ -49,7 +51,8 @@ struct ConversationList: View {
         }
     }
 
-    /// Delete works only for threads you started: their first post is yours to delete.
+    /// Archive works for any thread. Delete works only for threads you started: their first
+    /// post is yours to delete.
     @ViewBuilder
     private func menu(for conversation: Conversation) -> some View {
         let link = conversation.posts.first { $0.id == conversation.id }?.link
@@ -57,6 +60,8 @@ struct ConversationList: View {
             .disabled(link == nil)
         Button("Copy Link") { if let link { Clipboard.copy(link.absoluteString) } }
             .disabled(link == nil)
+        Divider()
+        Button("Archive") { onArchive(conversation.id) }
         Divider()
         Button("Delete Thread…", role: .destructive) { threadToDelete = conversation }
             .disabled(conversation.myRootPost == nil)

@@ -11,16 +11,18 @@ struct ThreadListScreen: View {
     let account: Account
     @Binding var selection: ConversationSelection?
     let onDelete: (String) -> Void
+    let onArchive: (String) -> Void
 
     @Query private var threads: [StoredThread]
     @Query private var states: [AccountState]
     @Query(sort: \StoredPost.createdAt) private var posts: [StoredPost]
     @Query private var users: [StoredUser]
 
-    init(account: Account, selection: Binding<ConversationSelection?>, onDelete: @escaping (String) -> Void) {
+    init(account: Account, selection: Binding<ConversationSelection?>, onDelete: @escaping (String) -> Void, onArchive: @escaping (String) -> Void) {
         self.account = account
         _selection = selection
         self.onDelete = onDelete
+        self.onArchive = onArchive
         let accountID = account.id
         _threads = Query(filter: #Predicate<StoredThread> { $0.accountID == accountID && !$0.isArchived }, sort: \.lastActivityAt, order: .reverse)
         _states = Query(filter: #Predicate<AccountState> { $0.accountID == accountID })
@@ -38,7 +40,8 @@ struct ThreadListScreen: View {
             newPostDraft: states.first?.newPostDraft ?? "",
             accountHandle: account.handle,
             selection: $selection,
-            onDelete: onDelete
+            onDelete: onDelete,
+            onArchive: onArchive
         )
     }
 }

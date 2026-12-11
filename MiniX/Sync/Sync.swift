@@ -9,7 +9,7 @@ import SwiftData
  * - refreshThread: when a thread is opened, its new replies and fresh like counts,
  *   at most once per 5 minutes per thread.
  * - post / reply: send to X, then save the new post right away.
- * - archiveAll: hides all of an account's threads; new activity brings one back.
+ * - archive: hides one thread, or all of an account's; new activity brings one back.
  *
  * Thread rules: a mention always gets a thread, and so does every conversation you posted
  * in, including your replies to other people's posts. The thread starts with their post.
@@ -149,9 +149,11 @@ struct Sync {
 
     // MARK: Accounts
 
-    /// Hides all of an account's threads, to start from a clean list. Nothing changes on X.
-    func archiveAll(_ accountID: String) throws {
+    /// Hides one thread, or with no conversationID all of an account's threads (a clean list).
+    /// Nothing changes on X.
+    func archive(_ accountID: String, only conversationID: String? = nil) throws {
         let threads = try context.fetch(FetchDescriptor<StoredThread>(predicate: #Predicate { $0.accountID == accountID && !$0.isArchived }))
+            .filter { conversationID == nil || $0.conversationID == conversationID }
         for thread in threads {
             thread.isArchived = true
             thread.isUnread = false
