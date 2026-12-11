@@ -49,14 +49,15 @@ struct NewPostView: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         isSending = true
         Task {
-            defer { isSending = false }
             do {
                 try await onPost(text)
+                isSending = false
                 draft = ""
                 withAnimation { postedNote = "Posted from @\(accountHandle)" }
                 try? await Task.sleep(for: .seconds(2.5))
                 withAnimation { postedNote = nil }
             } catch {
+                isSending = false
                 errorMessage = error.localizedDescription
             }
         }
