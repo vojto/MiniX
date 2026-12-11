@@ -1,12 +1,16 @@
-# MiniX
+<p align="center"><img src="docs/images/icon.png" width="128" alt="MiniX icon"></p>
 
-A tiny X (Twitter) client for the Mac, written in SwiftUI.
+<h1 align="center">MiniX</h1>
+
+<p align="center">A tiny X (Twitter) client for the Mac, written in SwiftUI.</p>
+
+![MiniX: accounts on the left, threads in the middle, the open thread with a reply box on the right](docs/images/screenshot.png)
 
 It does two things: write posts and read and reply to your mentions. It supports several accounts.
 
 Layout works like Mail: accounts on the left, conversations in the middle, the open thread (or a new post) on the right.
 
-Status: early. The UI runs on sample data; X sign-in, posting and syncing come next.
+Status: early, but in daily use. It signs in to real X accounts, posts and replies, keeps mentions and your own posts (with likes and views) in a local database, shows unread threads on the Dock icon, and notifies you about new mentions. Refresh is manual (⌘R): X charges per post read.
 
 ## Install on this Mac
 
