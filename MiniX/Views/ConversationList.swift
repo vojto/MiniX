@@ -15,21 +15,20 @@ struct ConversationList: View {
         List(selection: $selection) {
             NewPostRow(draft: newPostDraft)
                 .tag(ConversationSelection.newPost)
+                .listRowSeparator(.hidden)
 
-            Section {
-                ForEach(conversations) { conversation in
-                    ConversationRow(conversation: conversation)
-                        .tag(ConversationSelection.conversation(conversation.id))
-                }
-                if conversations.isEmpty {
-                    Text("Nothing here yet. Mentions of @\(accountHandle) and your own posts show up here.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .multilineTextAlignment(.center)
-                        .padding(.vertical, 24)
-                        .selectionDisabled()
-                }
+            ForEach(conversations) { conversation in
+                ConversationRow(conversation: conversation)
+                    .tag(ConversationSelection.conversation(conversation.id))
+            }
+            if conversations.isEmpty {
+                Text("Nothing here yet. Mentions of @\(accountHandle) and your own posts show up here.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 24)
+                    .selectionDisabled()
             }
         }
     }
