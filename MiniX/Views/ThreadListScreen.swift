@@ -10,15 +10,17 @@ import SwiftUI
 struct ThreadListScreen: View {
     let account: Account
     @Binding var selection: ConversationSelection?
+    let onDelete: (String) -> Void
 
     @Query private var threads: [StoredThread]
     @Query private var states: [AccountState]
     @Query(sort: \StoredPost.createdAt) private var posts: [StoredPost]
     @Query private var users: [StoredUser]
 
-    init(account: Account, selection: Binding<ConversationSelection?>) {
+    init(account: Account, selection: Binding<ConversationSelection?>, onDelete: @escaping (String) -> Void) {
         self.account = account
         _selection = selection
+        self.onDelete = onDelete
         let accountID = account.id
         _threads = Query(filter: #Predicate<StoredThread> { $0.accountID == accountID }, sort: \.lastActivityAt, order: .reverse)
         _states = Query(filter: #Predicate<AccountState> { $0.accountID == accountID })
@@ -35,7 +37,8 @@ struct ThreadListScreen: View {
             conversations: conversations,
             newPostDraft: states.first?.newPostDraft ?? "",
             accountHandle: account.handle,
-            selection: $selection
+            selection: $selection,
+            onDelete: onDelete
         )
     }
 }

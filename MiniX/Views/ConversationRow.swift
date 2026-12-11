@@ -11,7 +11,8 @@ struct ConversationRow: View {
 
     private var snippet: String {
         guard let last = conversation.lastPost else { return "" }
-        return last.isMine ? "You: \(last.text)" : last.text
+        let text = last.text.isEmpty && !last.media.isEmpty ? "Photo" : last.text
+        return last.isMine ? "You: \(text)" : text
     }
 
     var body: some View {

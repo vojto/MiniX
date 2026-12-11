@@ -12,12 +12,16 @@ struct ThreadView: View {
     var isUpdating = false
     /// Called with the text, the attached images and the ID of the post being replied to.
     let onReply: (String, [PostImage], String) async throws -> Void
+    /// Called after you confirm deleting one of your posts, with its ID.
+    var onDelete: (String) -> Void = { _ in }
+
+    @State private var postToDelete: Post?
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(conversation.posts) { post in
-                    PostRow(post: post)
+                    PostRow(post: post) { postToDelete = post }
                     Divider()
                 }
             }
@@ -37,6 +41,16 @@ struct ThreadView: View {
             if isUpdating {
                 ProgressView().controlSize(.small)
             }
+        }
+        .confirmationDialog(
+            "Delete this post from X?",
+            isPresented: .constant(postToDelete != nil),
+            presenting: postToDelete
+        ) { post in
+            Button("Delete", role: .destructive) { onDelete(post.id); postToDelete = nil }
+            Button("Cancel", role: .cancel) { postToDelete = nil }
+        } message: { post in
+            Text(post.id == conversation.id ? "It's the first post of this thread, so the thread leaves your list too. This can't be undone." : "This can't be undone.")
         }
         .navigationTitle(conversation.person.name)
         .navigationSubtitle("@\(conversation.person.handle)")

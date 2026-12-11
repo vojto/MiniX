@@ -19,6 +19,8 @@ import SwiftData
     var replyCount = 0
     var quoteCount = 0
     var viewCount = 0
+    /// Pictures and video previews, in order. Empty for text-only posts.
+    var media: [PostMedia] = []
 
     init(id: String, conversationID: String, authorID: String, text: String, createdAt: Date, replyToID: String?) {
         self.id = id

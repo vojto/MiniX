@@ -17,6 +17,8 @@ enum Notifier {
             do {
                 let isAllowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
                 Log.info("notify", "Notifications \(isAllowed ? "allowed" : "not allowed")")
+            } catch let error as UNError where error.code == .notificationsNotAllowed {
+                Log.info("notify", "Notifications are turned off for MiniX in System Settings")
             } catch {
                 Log.error("notify", "Couldn't ask for notification permission: \(error.localizedDescription)")
             }

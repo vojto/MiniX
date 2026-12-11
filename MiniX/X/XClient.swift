@@ -41,14 +41,30 @@ struct XPost: Decodable {
     let created_at: Date
     let referenced_tweets: [Reference]?
     let public_metrics: Metrics?
+    let attachments: Attachments?
+
+    struct Attachments: Decodable {
+        let media_keys: [String]?
+    }
 
     var replyToID: String? { referenced_tweets?.first { $0.type == "replied_to" }?.id }
+}
+
+/// A picture, video or GIF. Photos have url; videos and GIFs have preview_image_url.
+struct XMedia: Decodable {
+    let media_key: String
+    let type: String
+    let url: String?
+    let preview_image_url: String?
+    let width: Int?
+    let height: Int?
 }
 
 struct XTimeline: Decodable {
     struct Includes: Decodable {
         let users: [XUser]?
         let tweets: [XPost]?
+        let media: [XMedia]?
     }
     struct Meta: Decodable {
         let newest_id: String?
@@ -61,6 +77,19 @@ struct XTimeline: Decodable {
     var posts: [XPost] { data ?? [] }
     var allPosts: [XPost] { posts + (includes?.tweets ?? []) }
     var users: [XUser] { includes?.users ?? [] }
+
+    /// The post's pictures, in order. nil when X listed media for the post but didn't send it
+    /// (it only does for the main posts, not for the parent posts in includes).
+    func media(of post: XPost) -> [PostMedia]? {
+        guard let keys = post.attachments?.media_keys, !keys.isEmpty else { return [] }
+        let byKey = Dictionary((includes?.media ?? []).map { ($0.media_key, $0) }, uniquingKeysWith: { first, _ in first })
+        let found = keys.compactMap { byKey[$0] }
+        guard !found.isEmpty else { return nil }
+        return found.compactMap { media in
+            guard let link = media.url ?? media.preview_image_url, let url = URL(string: link) else { return nil }
+            return PostMedia(url: url, isVideo: media.type != "photo", width: media.width, height: media.height)
+        }
+    }
 }
 
 struct XClient {
@@ -80,9 +109,10 @@ struct XClient {
 
     /// Fields asked for on every call that returns posts: thread ID, parent post, numbers,
     /// and the authors of both the posts and their parents, with pictures.
-    private static let postFields = "tweet.fields=created_at,conversation_id,referenced_tweets,public_metrics,author_id"
-        + "&expansions=author_id,referenced_tweets.id,referenced_tweets.id.author_id"
+    private static let postFields = "tweet.fields=created_at,conversation_id,referenced_tweets,public_metrics,author_id,attachments"
+        + "&expansions=author_id,referenced_tweets.id,referenced_tweets.id.author_id,attachments.media_keys"
         + "&user.fields=profile_image_url"
+        + "&media.fields=url,preview_image_url,type,width,height"
 
     /// Posts that mention the user. The first sync gets the latest 20; later ones only what's newer.
     func mentions(of userID: String, since sinceID: String?) async throws -> XTimeline {
@@ -131,6 +161,16 @@ struct XClient {
         )
         let response: Response = try await send("POST", "tweets", body: body)
         return response.data.id
+    }
+
+    /// Deletes one of the account's own posts on X.
+    func deletePost(_ id: String) async throws {
+        struct Response: Decodable {
+            struct Result: Decodable { let deleted: Bool }
+            let data: Result
+        }
+        let response: Response = try await send("DELETE", "tweets/\(id)")
+        guard response.data.deleted else { throw Failure(status: 200, message: "X said the post wasn't deleted.") }
     }
 
     /// Uploads one image (JPG, PNG, GIF or WEBP, up to 5 MB) and returns the ID to attach to a post.

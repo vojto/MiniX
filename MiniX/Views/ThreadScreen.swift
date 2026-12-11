@@ -11,6 +11,7 @@ struct ThreadScreen: View {
     let account: Account
     let conversationID: String
     let sync: Sync
+    let onDelete: (String) -> Void
     let onError: (Error) -> Void
 
     @Query private var threads: [StoredThread]
@@ -18,7 +19,8 @@ struct ThreadScreen: View {
     @Query private var users: [StoredUser]
     @State private var isUpdating = false
 
-    init(account: Account, conversationID: String, sync: Sync, onError: @escaping (Error) -> Void) {
+    init(account: Account, conversationID: String, sync: Sync, onDelete: @escaping (String) -> Void, onError: @escaping (Error) -> Void) {
+        self.onDelete = onDelete
         self.account = account
         self.conversationID = conversationID
         self.sync = sync
@@ -36,7 +38,8 @@ struct ThreadScreen: View {
                 accountHandle: account.handle,
                 draft: Binding(get: { thread.draft }, set: { thread.draft = $0 }),
                 isUpdating: isUpdating,
-                onReply: { text, images, replyToID in try await sync.reply(text, images: images, to: replyToID, in: conversationID, from: account.id) }
+                onReply: { text, images, replyToID in try await sync.reply(text, images: images, to: replyToID, in: conversationID, from: account.id) },
+                onDelete: onDelete
             )
             .task(id: conversationID) {
                 isUpdating = true

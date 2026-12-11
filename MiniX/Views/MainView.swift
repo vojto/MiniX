@@ -60,7 +60,9 @@ struct MainView: View {
         } content: {
             Group {
                 if let account {
-                    ThreadListScreen(account: account, selection: selection)
+                    ThreadListScreen(account: account, selection: selection) { conversationID in
+                        delete(conversationID, in: conversationID, from: account)
+                    }
                         .navigationTitle("Mentions")
                         .navigationSubtitle("@\(account.handle)")
                         .toolbar {
@@ -111,7 +113,9 @@ struct MainView: View {
             }
             .id(account.id)
         case .conversation(let conversationID):
-            ThreadScreen(account: account, conversationID: conversationID, sync: sync) { error in
+            ThreadScreen(account: account, conversationID: conversationID, sync: sync) { postID in
+                delete(postID, in: conversationID, from: account)
+            } onError: { error in
                 show("Couldn't update the thread: \(error.localizedDescription)")
             }
             .id("\(account.id)|\(conversationID)")
@@ -170,6 +174,20 @@ struct MainView: View {
             if selectedAccountID == account.id { selectedAccountID = accountStore.accounts.first?.id }
         } catch {
             show("Couldn't sign out: \(error.localizedDescription)")
+        }
+    }
+
+    /// Deletes one of your posts. If it started the open thread, the thread is gone, so New Post shows.
+    private func delete(_ postID: String, in conversationID: String, from account: Account) {
+        Task {
+            do {
+                try await sync.deletePost(postID, in: conversationID, from: account.id)
+                if postID == conversationID, selectionByAccount[account.id] == .conversation(conversationID) {
+                    selectionByAccount[account.id] = .newPost
+                }
+            } catch {
+                show("Couldn't delete the post: \(error.localizedDescription)")
+            }
         }
     }
 

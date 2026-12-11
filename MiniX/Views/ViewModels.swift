@@ -27,6 +27,10 @@ struct Post: Identifiable, Hashable {
     let text: String
     let isMine: Bool
     var stats = PostStats()
+    var media: [PostMedia] = []
+
+    /// The post on x.com.
+    var link: URL { URL(string: "https://x.com/\(author.handle)/status/\(id)")! }
 }
 
 struct Conversation: Identifiable, Hashable {
@@ -66,12 +70,20 @@ extension Conversation {
                     id: post.id,
                     author: person(post.authorID),
                     date: post.createdAt,
-                    text: post.text,
+                    text: post.media.isEmpty ? post.text : Self.withoutMediaLink(post.text),
                     isMine: post.authorID == thread.accountID,
-                    stats: PostStats(likes: post.likeCount, reposts: post.repostCount, replies: post.replyCount, views: post.viewCount)
+                    stats: PostStats(likes: post.likeCount, reposts: post.repostCount, replies: post.replyCount, views: post.viewCount),
+                    media: post.media
                 )
             },
             isUnread: thread.isUnread
         )
+    }
+
+    /// X adds a link to the pictures at the end of the text ("Look at this https://t.co/abc").
+    /// The pictures show under the text, so that last link is dropped.
+    private static func withoutMediaLink(_ text: String) -> String {
+        guard let range = text.range(of: #"\s*https://t\.co/\w+$"#, options: .regularExpression) else { return text }
+        return String(text[..<range.lowerBound])
     }
 }

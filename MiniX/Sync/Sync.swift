@@ -127,6 +127,18 @@ struct Sync {
         return ids
     }
 
+    /// Deletes one of your posts on X, then here. Deleting a thread's first post removes the
+    /// thread from your list too; other people's replies stay on X.
+    func deletePost(_ postID: String, in conversationID: String, from accountID: String) async throws {
+        try await accountStore.client(for: accountID).deletePost(postID)
+        if postID == conversationID, let thread = try existingThread(accountID, conversationID) {
+            context.delete(thread)
+        }
+        try context.delete(model: StoredPost.self, where: #Predicate { $0.id == postID })
+        try context.save()
+        Log.info("sync", "Deleted post \(postID)\(postID == conversationID ? " and its thread" : "") for \(accountID)")
+    }
+
     // MARK: Accounts
 
     /// Removes an account's threads and refresh state. Posts stay: other accounts may show them.
@@ -182,6 +194,7 @@ struct Sync {
                 return new
             }()
             stored.text = post.text
+            if let media = timeline.media(of: post) { stored.media = media }
             if let metrics = post.public_metrics {
                 stored.likeCount = metrics.like_count
                 stored.repostCount = metrics.retweet_count
