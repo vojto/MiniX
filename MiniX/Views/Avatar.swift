@@ -46,6 +46,8 @@ struct Avatar: View {
         }
         .frame(width: size, height: size)
         .clipShape(.circle)
+        // A faint ring, so pictures with a white background don't melt into the page.
+        .overlay { Circle().strokeBorder(.primary.opacity(0.12), lineWidth: 1) }
         .accessibilityHidden(true)
     }
 }
