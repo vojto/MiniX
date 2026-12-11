@@ -4,7 +4,7 @@
 
 <p align="center">A tiny X (Twitter) client for the Mac, written in SwiftUI.</p>
 
-![MiniX: accounts on the left, threads in the middle, the open thread with a reply box on the right](docs/images/screenshot.png)
+![MiniX: accounts on the left, threads in the middle, the open thread with a reply box on the right](docs/images/screenshot.jpg)
 
 It does two things: write posts and read and reply to your mentions. It supports several accounts.
 
