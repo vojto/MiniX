@@ -54,6 +54,10 @@ struct Sync {
         if let newest = own.meta?.newest_id { state.newestOwnPostID = newest }
 
         try context.save()
+        if !isFirstSync {
+            let handle = accountStore.accounts.first { $0.id == accountID }?.handle ?? accountID
+            Notifier.notify(newPosts: mentions.posts.filter { $0.author_id != accountID }, users: mentions.users, accountHandle: handle)
+        }
         Log.info("sync", "Refreshed \(accountID)\(isFirstSync ? " (first sync)" : ""): \(mentions.posts.count) new mention(s), \(own.posts.count) new own post(s), \(newThreads) new thread(s), \(markedUnread) marked unread, in \(Int(Date.now.timeIntervalSince(started) * 1000)) ms")
     }
 

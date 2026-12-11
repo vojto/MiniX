@@ -87,7 +87,11 @@ struct MainView: View {
                 detail(for: account)
             }
         }
+        .onChange(of: unreadCounts.values.reduce(0, +), initial: true) { _, total in
+            AppBadge.set(total)
+        }
         .task {
+            Notifier.requestPermission()
             if selectedAccountID == nil { selectedAccountID = accountStore.accounts.first?.id }
             await refreshAll()
         }
