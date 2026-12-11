@@ -133,6 +133,7 @@ struct ComposerBox: View {
     }
 
     /// The text box only pastes text, so ⌘V with an image on the clipboard is caught here first.
+    /// The image gets attached; any real text on the clipboard still goes on to the text box.
     private func startWatchingPaste() {
         #if os(macOS)
         pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -141,7 +142,7 @@ struct ComposerBox: View {
                   event.charactersIgnoringModifiers == "v",
                   let data = ImagePaste.imageData() else { return event }
             attach(data)
-            return nil
+            return ImagePaste.hasText() ? event : nil
         }
         #endif
     }
