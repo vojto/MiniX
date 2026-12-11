@@ -2,16 +2,10 @@ import Foundation
 import Observation
 
 /*
- * Fake data for building the UI before the real X API and database exist.
- * MainView reads accounts, conversations and drafts from here. Step 3 of the
- * build plan replaces this with the SwiftData cache filled by the sync layer.
+ * Fake data for building the UI before mentions are synced from X.
+ * MainView reads conversations and drafts from here; previews also use its accounts.
+ * Step 3 of the build plan replaces this with the SwiftData cache filled by the sync layer.
  */
-
-struct Account: Identifiable, Hashable {
-    let id: String
-    let name: String
-    let handle: String
-}
 
 struct Person: Hashable {
     let name: String

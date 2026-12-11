@@ -3,7 +3,7 @@ import SwiftUI
 /*
  * The small rounded text box used for both replies and new posts, so both look the same.
  * Shows a caption ("Replying as @vojto"), a 280-character counter and the send button.
- * ⌘↩ sends. The button stays disabled while the text is empty or too long.
+ * ⌘↩ sends. The button stays disabled while the text is empty, too long, or being sent.
  */
 
 struct ComposerBox: View {
@@ -11,13 +11,14 @@ struct ComposerBox: View {
     let placeholder: String
     let caption: String
     let buttonTitle: String
+    var isSending = false
     let onSend: () -> Void
 
     static let characterLimit = 280
 
     private var remaining: Int { Self.characterLimit - text.count }
     private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var isSendDisabled: Bool { isEmpty || remaining < 0 }
+    private var isSendDisabled: Bool { isEmpty || remaining < 0 || isSending }
 
     private var counterColor: Color {
         if remaining < 0 { return .red }
@@ -44,6 +45,9 @@ struct ComposerBox: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
+                if isSending {
+                    ProgressView().controlSize(.small)
+                }
                 Text("\(remaining)")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(counterColor)

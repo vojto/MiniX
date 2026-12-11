@@ -1,20 +1,25 @@
+import AuthenticationServices
 import SwiftUI
 
 /*
  * The app's main window: Mail-style three columns.
  * Accounts on the left, the selected account's conversations in the middle, and
  * either the open thread or the new-post box on the right. Owns the selection
- * state and wires the plain views to the data store (sample data for now).
+ * state and wires the plain views to the account store (real X accounts) and
+ * the sample store (conversations, until mentions are synced).
  */
 
 struct MainView: View {
+    @State private var accountStore = AccountStore()
     @State private var store = SampleStore()
-    @State private var selectedAccountID: String? = "vojto"
+    @State private var selectedAccountID: String?
     /// Each account remembers what was open in it, like Mail remembers per mailbox.
     @State private var selectionByAccount: [String: ConversationSelection] = [:]
+    @State private var errorMessage: String?
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
 
     private var account: Account? {
-        store.accounts.first { $0.id == selectedAccountID }
+        accountStore.accounts.first { $0.id == selectedAccountID }
     }
 
     private var selection: Binding<ConversationSelection?> {
@@ -41,32 +46,51 @@ struct MainView: View {
     var body: some View {
         NavigationSplitView {
             AccountsSidebar(
-                accounts: store.accounts,
-                unreadCounts: Dictionary(uniqueKeysWithValues: store.accounts.map { ($0.id, store.unreadCount(for: $0.id)) }),
+                accounts: accountStore.accounts,
+                unreadCounts: Dictionary(uniqueKeysWithValues: accountStore.accounts.map { ($0.id, store.unreadCount(for: $0.id)) }),
                 selection: $selectedAccountID,
-                onAddAccount: {} // Step 2: starts the X sign-in.
+                onAddAccount: addAccount,
+                onSignOut: signOut
             )
             .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
         } content: {
-            if let account {
-                ConversationList(
-                    conversations: store.conversations(for: account.id),
-                    newPostDraft: draft(for: account, .newPost).wrappedValue,
-                    accountHandle: account.handle,
-                    selection: selection
-                )
-                .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
-                .navigationTitle("Mentions")
-                .navigationSubtitle("@\(account.handle)")
-                .toolbar {
-                    Button("Refresh", systemImage: "arrow.clockwise") {} // Step 3: runs the sync.
-                        .keyboardShortcut("r")
+            Group {
+                if let account {
+                    ConversationList(
+                        conversations: store.conversations(for: account.id),
+                        newPostDraft: draft(for: account, .newPost).wrappedValue,
+                        accountHandle: account.handle,
+                        selection: selection
+                    )
+                    .navigationTitle("Mentions")
+                    .navigationSubtitle("@\(account.handle)")
+                    .toolbar {
+                        Button("Refresh", systemImage: "arrow.clockwise") {} // Step 3: runs the sync.
+                            .keyboardShortcut("r")
+                    }
+                } else {
+                    ContentUnavailableView {
+                        Label("No Accounts", systemImage: "person.crop.circle.badge.plus")
+                    } description: {
+                        Text("Add your X account to post and see your mentions.")
+                    } actions: {
+                        Button("Add Account", action: addAccount)
+                    }
                 }
             }
+            .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
         } detail: {
             if let account {
                 detail(for: account)
             }
+        }
+        .onAppear {
+            if selectedAccountID == nil { selectedAccountID = accountStore.accounts.first?.id }
+        }
+        .alert("Something went wrong", isPresented: .constant(errorMessage != nil)) {
+            Button("OK") { errorMessage = nil }
+        } message: {
+            Text(errorMessage ?? "")
         }
     }
 
@@ -75,10 +99,10 @@ struct MainView: View {
         let current = selection.wrappedValue ?? .newPost
         switch current {
         case .newPost:
-            let draft = draft(for: account, .newPost)
-            NewPostView(accountHandle: account.handle, draft: draft) {
-                draft.wrappedValue = "" // Step 2: sends the post to X.
+            NewPostView(accountHandle: account.handle, draft: draft(for: account, .newPost)) { text in
+                _ = try await accountStore.client(for: account.id).createPost(text: text)
             }
+            .id(account.id)
         case .conversation(let id):
             if let conversation = store.conversations.first(where: { $0.id == id }) {
                 let draft = draft(for: account, current)
@@ -88,6 +112,28 @@ struct MainView: View {
                 }
                 .id(id)
             }
+        }
+    }
+
+    private func addAccount() {
+        Task {
+            do {
+                let account = try await accountStore.signIn(using: webAuthenticationSession)
+                selectedAccountID = account.id
+            } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+                // Closing the sign-in window isn't an error.
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func signOut(_ account: Account) {
+        do {
+            try accountStore.signOut(account.id)
+            if selectedAccountID == account.id { selectedAccountID = accountStore.accounts.first?.id }
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 }

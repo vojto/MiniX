@@ -3,12 +3,13 @@ import SwiftUI
 /*
  * Round avatar for accounts and post authors.
  * Shows initials on a color picked from the handle, so the same person always gets the
- * same color. Later this will load the X profile picture and keep initials as the fallback.
+ * same color. With an imageURL it shows the X profile picture, and initials until it loads.
  */
 
 struct Avatar: View {
     let name: String
     let handle: String
+    var imageURL: URL? = nil
     var size: CGFloat = 36
 
     private static let colors: [Color] = [
@@ -34,15 +35,18 @@ struct Avatar: View {
     }
 
     var body: some View {
-        Circle()
-            .fill(color)
-            .frame(width: size, height: size)
-            .overlay {
+        AsyncImage(url: imageURL) { image in
+            image.resizable().scaledToFill()
+        } placeholder: {
+            color.overlay {
                 Text(initials)
                     .font(.system(size: size * 0.36, weight: .semibold))
                     .foregroundStyle(.white)
             }
-            .accessibilityHidden(true)
+        }
+        .frame(width: size, height: size)
+        .clipShape(.circle)
+        .accessibilityHidden(true)
     }
 }
 
