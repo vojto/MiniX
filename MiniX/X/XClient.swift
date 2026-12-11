@@ -111,19 +111,45 @@ struct XClient {
     }
 
     /// Publishes a post and returns its ID. Pass replyTo to post it as a reply.
-    func createPost(text: String, replyTo: String? = nil) async throws -> String {
+    /// Posts text, optionally as a reply and with images uploaded by uploadImage. Returns the new post's ID.
+    func createPost(text: String, replyTo: String? = nil, mediaIDs: [String] = []) async throws -> String {
         struct Body: Encodable {
             struct Reply: Encodable { let in_reply_to_tweet_id: String }
-            let text: String
+            struct Media: Encodable { let media_ids: [String] }
+            let text: String?
             let reply: Reply?
+            let media: Media?
         }
         struct Response: Decodable {
             struct Created: Decodable { let id: String }
             let data: Created
         }
-        let body = Body(text: text, reply: replyTo.map { Body.Reply(in_reply_to_tweet_id: $0) })
+        let body = Body(
+            text: text.isEmpty ? nil : text,
+            reply: replyTo.map { Body.Reply(in_reply_to_tweet_id: $0) },
+            media: mediaIDs.isEmpty ? nil : Body.Media(media_ids: mediaIDs)
+        )
         let response: Response = try await send("POST", "tweets", body: body)
         return response.data.id
+    }
+
+    /// Uploads one image (JPG, PNG, GIF or WEBP, up to 5 MB) and returns the ID to attach to a post.
+    /// Needs the "media" permission: accounts signed in before MiniX asked for it must sign in again.
+    func uploadImage(_ data: Data) async throws -> String {
+        struct Body: Encodable {
+            let media: String
+            let media_category = "tweet_image"
+        }
+        struct Response: Decodable {
+            struct Uploaded: Decodable { let id: String }
+            let data: Uploaded
+        }
+        do {
+            let response: Response = try await send("POST", "media/upload", body: Body(media: data.base64EncodedString()))
+            return response.data.id
+        } catch let failure as Failure where failure.status == 401 || failure.status == 403 {
+            throw Failure(status: failure.status, message: "X didn't let MiniX upload images for this account. Sign in to it again with Add Account (this asks X for image permission), then send again.")
+        }
     }
 
     private static func ms(since date: Date) -> String {

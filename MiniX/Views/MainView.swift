@@ -106,8 +106,8 @@ struct MainView: View {
     private func detail(for account: Account) -> some View {
         switch selection.wrappedValue ?? .newPost {
         case .newPost:
-            NewPostView(accountHandle: account.handle, draft: newPostDraft(for: account)) { text in
-                try await sync.post(text, from: account.id)
+            NewPostView(accountHandle: account.handle, draft: newPostDraft(for: account)) { text, images in
+                try await sync.post(text, images: images, from: account.id)
             }
             .id(account.id)
         case .conversation(let conversationID):

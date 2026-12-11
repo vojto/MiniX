@@ -36,7 +36,7 @@ struct ThreadScreen: View {
                 accountHandle: account.handle,
                 draft: Binding(get: { thread.draft }, set: { thread.draft = $0 }),
                 isUpdating: isUpdating,
-                onReply: { text, replyToID in try await sync.reply(text, to: replyToID, in: conversationID, from: account.id) }
+                onReply: { text, images, replyToID in try await sync.reply(text, images: images, to: replyToID, in: conversationID, from: account.id) }
             )
             .task(id: conversationID) {
                 isUpdating = true

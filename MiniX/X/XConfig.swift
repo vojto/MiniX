@@ -13,7 +13,7 @@ enum XConfig {
     static let redirectURI = "minix://callback"
 
     /// Read and write posts, read profiles, and stay signed in (offline.access gives a refresh token).
-    static let scopes = ["tweet.read", "tweet.write", "users.read", "offline.access"]
+    static let scopes = ["tweet.read", "tweet.write", "users.read", "media", "offline.access"]
 
     static let authorizeURL = URL(string: "https://x.com/i/oauth2/authorize")!
     static let tokenURL = URL(string: "https://api.x.com/2/oauth2/token")!

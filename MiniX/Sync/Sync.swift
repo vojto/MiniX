@@ -98,21 +98,33 @@ struct Sync {
     // MARK: Sending
 
     /// Posts something new and adds it to the list as a thread of its own.
-    func post(_ text: String, from accountID: String) async throws {
-        let id = try await accountStore.client(for: accountID).createPost(text: text)
+    func post(_ text: String, images: [PostImage] = [], from accountID: String) async throws {
+        let client = try await accountStore.client(for: accountID)
+        let id = try await client.createPost(text: text, mediaIDs: try await upload(images, with: client))
         context.insert(StoredPost(id: id, conversationID: id, authorID: accountID, text: text, createdAt: .now, replyToID: nil))
         _ = try thread(accountID, id, createAt: .now)
         try context.save()
-        Log.info("sync", "Posted \(id) from \(accountID), \(text.count) chars")
+        Log.info("sync", "Posted \(id) from \(accountID), \(text.count) chars, \(images.count) image(s)")
     }
 
     /// Replies to one post in a thread. The thread screen picks which post (Conversation.replyTarget).
-    func reply(_ text: String, to replyTo: String, in conversationID: String, from accountID: String) async throws {
-        let id = try await accountStore.client(for: accountID).createPost(text: text, replyTo: replyTo)
+    func reply(_ text: String, images: [PostImage] = [], to replyTo: String, in conversationID: String, from accountID: String) async throws {
+        let client = try await accountStore.client(for: accountID)
+        let id = try await client.createPost(text: text, replyTo: replyTo, mediaIDs: try await upload(images, with: client))
         context.insert(StoredPost(id: id, conversationID: conversationID, authorID: accountID, text: text, createdAt: .now, replyToID: replyTo))
         try existingThread(accountID, conversationID)?.lastActivityAt = .now
         try context.save()
-        Log.info("sync", "Replied \(id) to \(replyTo) in thread \(conversationID) from \(accountID), \(text.count) chars")
+        Log.info("sync", "Replied \(id) to \(replyTo) in thread \(conversationID) from \(accountID), \(text.count) chars, \(images.count) image(s)")
+    }
+
+    /// Uploads images one by one, in order, and returns their IDs for the post.
+    private func upload(_ images: [PostImage], with client: XClient) async throws -> [String] {
+        var ids: [String] = []
+        for image in images {
+            ids.append(try await client.uploadImage(image.data))
+            Log.info("sync", "Uploaded image \(ids.count) of \(images.count), \(image.data.count / 1024) KB")
+        }
+        return ids
     }
 
     // MARK: Accounts

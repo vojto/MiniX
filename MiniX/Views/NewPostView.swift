@@ -9,7 +9,7 @@ import SwiftUI
 struct NewPostView: View {
     let accountHandle: String
     @Binding var draft: String
-    let onPost: (String) async throws -> Void
+    let onPost: (String, [PostImage]) async throws -> Void
 
     @State private var isPostedNoteVisible = false
 
@@ -49,7 +49,7 @@ struct NewPostView: View {
 
 #Preview {
     NavigationStack {
-        NewPostView(accountHandle: "vojto", draft: .constant(""), onPost: { _ in })
+        NewPostView(accountHandle: "vojto", draft: .constant(""), onPost: { _, _ in })
     }
     .frame(width: 700, height: 600)
 }

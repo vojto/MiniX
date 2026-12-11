@@ -10,8 +10,8 @@ struct ThreadView: View {
     let accountHandle: String
     @Binding var draft: String
     var isUpdating = false
-    /// Called with the text and the ID of the post being replied to.
-    let onReply: (String, String) async throws -> Void
+    /// Called with the text, the attached images and the ID of the post being replied to.
+    let onReply: (String, [PostImage], String) async throws -> Void
 
     var body: some View {
         ScrollView {
@@ -30,7 +30,7 @@ struct ThreadView: View {
                 placeholder: "Reply to @\(conversation.replyTarget?.author.handle ?? conversation.person.handle)",
                 caption: "Replying as @\(accountHandle)",
                 buttonTitle: "Reply",
-                onSend: { text in try await onReply(text, conversation.replyTarget?.id ?? conversation.id) }
+                onSend: { text, images in try await onReply(text, images, conversation.replyTarget?.id ?? conversation.id) }
             )
         }
         .toolbar {
@@ -45,7 +45,7 @@ struct ThreadView: View {
 
 #Preview {
     NavigationStack {
-        ThreadView(conversation: SampleData.conversations[0], accountHandle: "vojto", draft: .constant(""), onReply: { _, _ in })
+        ThreadView(conversation: SampleData.conversations[0], accountHandle: "vojto", draft: .constant(""), onReply: { _, _, _ in })
     }
     .frame(width: 700, height: 600)
 }
