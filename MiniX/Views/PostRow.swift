@@ -1,8 +1,8 @@
 import SwiftUI
 
 /*
- * One post inside an open conversation: avatar, name, handle, time, the full text,
- * its pictures, and its numbers (replies, reposts, likes, views). Your own posts show
+ * One post inside an open conversation: avatar, name, handle, time, the full text (with
+ * clickable links), its pictures, and its numbers (replies, reposts, likes, views). Your own posts show
  * "You" as the name. Right-click: open on X, copy the link, or delete it (yours only).
  */
 
@@ -23,7 +23,7 @@ struct PostRow: View {
                 }
                 .font(.callout)
                 if !post.text.isEmpty {
-                    Text(post.text)
+                    Text(LinkedText.attributed(post.text))
                         .font(.title3)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)

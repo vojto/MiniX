@@ -42,9 +42,33 @@ struct XPost: Decodable {
     let referenced_tweets: [Reference]?
     let public_metrics: Metrics?
     let attachments: Attachments?
+    let entities: Entities?
 
     struct Attachments: Decodable {
         let media_keys: [String]?
+    }
+    struct Entities: Decodable {
+        struct Link: Decodable {
+            let url: String
+            let expanded_url: String?
+            let media_key: String?
+        }
+        let urls: [Link]?
+    }
+
+    /// The text as people should read it. X swaps every web address for a short t.co link
+    /// and adds one for attached pictures: "Look https://t.co/a https://t.co/b".
+    /// This puts the real addresses back, drops the picture links (the pictures show
+    /// under the text), and undoes X's &amp; &lt; &gt; escaping.
+    var readableText: String {
+        var result = text
+        for link in entities?.urls ?? [] {
+            result = result.replacingOccurrences(of: link.url, with: link.media_key == nil ? link.expanded_url ?? link.url : "")
+        }
+        result = result.replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&amp;", with: "&")
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var replyToID: String? { referenced_tweets?.first { $0.type == "replied_to" }?.id }
@@ -109,7 +133,7 @@ struct XClient {
 
     /// Fields asked for on every call that returns posts: thread ID, parent post, numbers,
     /// and the authors of both the posts and their parents, with pictures.
-    private static let postFields = "tweet.fields=created_at,conversation_id,referenced_tweets,public_metrics,author_id,attachments"
+    private static let postFields = "tweet.fields=created_at,conversation_id,referenced_tweets,public_metrics,author_id,attachments,entities"
         + "&expansions=author_id,referenced_tweets.id,referenced_tweets.id.author_id,attachments.media_keys"
         + "&user.fields=profile_image_url"
         + "&media.fields=url,preview_image_url,type,width,height"

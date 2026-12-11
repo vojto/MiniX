@@ -209,12 +209,12 @@ struct Sync {
         )
         for post in posts {
             let stored = storedPosts[post.id] ?? {
-                let new = StoredPost(id: post.id, conversationID: post.conversation_id, authorID: post.author_id, text: post.text, createdAt: post.created_at, replyToID: post.replyToID)
+                let new = StoredPost(id: post.id, conversationID: post.conversation_id, authorID: post.author_id, text: post.readableText, createdAt: post.created_at, replyToID: post.replyToID)
                 context.insert(new)
                 storedPosts[post.id] = new
                 return new
             }()
-            stored.text = post.text
+            stored.text = post.readableText
             if let media = timeline.media(of: post) { stored.media = media }
             if let metrics = post.public_metrics {
                 stored.likeCount = metrics.like_count
