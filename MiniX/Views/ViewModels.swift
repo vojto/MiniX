@@ -55,8 +55,10 @@ enum ConversationSelection: Hashable {
 }
 
 extension Conversation {
-    /// Builds a conversation from what's saved. Posts must be sorted oldest first.
-    init(thread: StoredThread, posts: [StoredPost], users: [String: StoredUser]) {
+    /// Builds a conversation from what's saved, with only your part of it (ThreadBranch).
+    /// Posts must be sorted oldest first.
+    init(thread: StoredThread, posts allPosts: [StoredPost], users: [String: StoredUser]) {
+        let posts = ThreadBranch.posts(allPosts, accountID: thread.accountID, handle: users[thread.accountID]?.handle)
         func person(_ id: String) -> Person {
             guard let user = users[id] else { return Person(name: "Unknown", handle: "unknown") }
             return Person(name: user.name, handle: user.handle, avatarURL: user.avatarURL)

@@ -10,9 +10,8 @@ import SwiftData
  *   at most once per 5 minutes per thread.
  * - post / reply: send to X, then save the new post right away.
  *
- * Thread rules: a mention always gets a thread. Your own post gets a thread only if it
- * starts one; your replies join threads that already exist, so quick replies on other
- * people's posts don't fill the list.
+ * Thread rules: a mention always gets a thread, and so does every conversation you posted
+ * in, including your replies to other people's posts. The thread starts with their post.
  */
 
 struct Sync {
@@ -44,14 +43,13 @@ struct Sync {
 
         let own = try await client.posts(by: accountID, since: state.newestOwnPostID)
         try save(own)
+        if let newest = own.meta?.newest_id { state.newestOwnPostID = newest }
+        newThreads += try addThreadsForOwnPosts(accountID)
         for post in own.posts {
-            let isRoot = post.id == post.conversation_id
-            if isRoot, try existingThread(accountID, post.conversation_id) == nil { newThreads += 1 }
-            if let thread = try isRoot ? thread(accountID, post.conversation_id, createAt: post.created_at) : existingThread(accountID, post.conversation_id) {
+            if let thread = try existingThread(accountID, post.conversation_id) {
                 thread.lastActivityAt = max(thread.lastActivityAt, post.created_at)
             }
         }
-        if let newest = own.meta?.newest_id { state.newestOwnPostID = newest }
 
         try context.save()
         if !isFirstSync {
@@ -87,8 +85,15 @@ struct Sync {
         let ids = Set([conversationID] + posts.filter { $0.authorID == accountID }.map(\.id))
         try save(try await client.lookup(Array(ids)))
 
-        if let latest = replies.posts.map(\.created_at).max() {
-            thread.lastActivityAt = max(thread.lastActivityAt, latest)
+        // The thread sits in the list by its newest post in your part of it, so strangers
+        // chatting elsewhere in a big thread don't keep pushing it to the top.
+        let all = try context.fetch(FetchDescriptor<StoredPost>(
+            predicate: #Predicate { $0.conversationID == conversationID },
+            sortBy: [SortDescriptor(\.createdAt)]
+        ))
+        let handle = accountStore.accounts.first { $0.id == accountID }?.handle
+        if let latest = ThreadBranch.posts(all, accountID: accountID, handle: handle).last?.createdAt {
+            thread.lastActivityAt = latest
         }
         thread.lastFetchedAt = .now
         try context.save()
@@ -203,6 +208,20 @@ struct Sync {
                 stored.viewCount = metrics.impression_count ?? stored.viewCount
             }
         }
+    }
+
+    /// Gives every conversation you posted in a thread. Works from the saved posts, so replies
+    /// saved before replies got threads show up too. Returns how many threads it added.
+    private func addThreadsForOwnPosts(_ accountID: String) throws -> Int {
+        let posts = try context.fetch(FetchDescriptor<StoredPost>(predicate: #Predicate { $0.authorID == accountID }))
+        let threads = try context.fetch(FetchDescriptor<StoredThread>(predicate: #Predicate { $0.accountID == accountID }))
+        let hasThread = Set(threads.map(\.conversationID))
+        let missing = Dictionary(grouping: posts.filter { !hasThread.contains($0.conversationID) }, by: \.conversationID)
+        for (conversationID, posts) in missing {
+            let latest = posts.map(\.createdAt).max() ?? .now
+            context.insert(StoredThread(accountID: accountID, conversationID: conversationID, lastActivityAt: latest))
+        }
+        return missing.count
     }
 
     private func existingThread(_ accountID: String, _ conversationID: String) throws -> StoredThread? {
