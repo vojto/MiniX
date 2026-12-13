@@ -15,7 +15,7 @@ The same lines go to Console.app under the subsystem `MiniX`.
 | `auth` | Token requests to X and their errors |
 | `x` | Every X API call: endpoint, status, time, size, and `limit-left` (calls left in X's 15-minute window) |
 | `sync` | What each refresh found, thread updates (or why they were skipped), posts and replies sent |
-| `ui` | Threads opened, refreshes started, every error alert the user saw |
+| `ui` | Accounts and threads opened, refreshes started, every error alert the user saw |
 
 **Never logged:** tokens, post text, anything typed. Only IDs, counts, handles, timings and errors.
 The repo is public, so keep it that way.

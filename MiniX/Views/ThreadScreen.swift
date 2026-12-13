@@ -46,8 +46,9 @@ struct ThreadScreen: View {
                 do {
                     try await sync.refreshThread(account.id, conversationID)
                 } catch where Task.isCancelled {
-                    // Switching to another thread stops this one's update. That's expected, not an error.
-                    Log.info("sync", "Thread \(conversationID): update stopped, another thread was opened")
+                    // Leaving the thread (another thread, another account, or closing the window)
+                    // stops its update. That's expected, not an error.
+                    Log.info("sync", "Thread \(conversationID): update stopped, thread was closed")
                 } catch {
                     onError(error)
                 }

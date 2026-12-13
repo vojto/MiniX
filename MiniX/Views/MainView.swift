@@ -92,6 +92,9 @@ struct MainView: View {
                 detail(for: account)
             }
         }
+        .onChange(of: selectedAccountID) {
+            if let account { Log.info("ui", "Opened account @\(account.handle)") }
+        }
         .onChange(of: unreadCounts.values.reduce(0, +), initial: true) { _, total in
             AppBadge.set(total)
         }
