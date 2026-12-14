@@ -166,6 +166,11 @@ struct MainView: View {
         for account in accountStore.accounts {
             do {
                 try await sync.refresh(account.id)
+            } catch where Task.isCancelled {
+                // Closing the window stops the launch refresh. That's expected, not an error,
+                // and the accounts still to go would only be cancelled too.
+                Log.info("sync", "Refresh stopped at @\(account.handle), window was closed")
+                return
             } catch {
                 show("Couldn't refresh @\(account.handle): \(error.localizedDescription)")
             }
