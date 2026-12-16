@@ -148,10 +148,17 @@ struct XClient {
         try await send("GET", "users/\(userID)/tweets?exclude=retweets&\(Self.pageQuery(since: sinceID))&\(Self.postFields)")
     }
 
-    /// Posts in one thread. X only searches the last 7 days, and sinceID must be from those 7 days too.
-    func thread(_ conversationID: String, since sinceID: String?) async throws -> XTimeline {
-        let since = sinceID.map { "&since_id=\($0)" } ?? ""
-        return try await send("GET", "tweets/search/recent?max_results=100&query=conversation_id:\(conversationID)\(since)&\(Self.postFields)")
+    /// Keep the account filter inside the conversation. Parent posts still come via expansions.
+    func thread(_ conversationID: String, involving handle: String?, since sinceID: String?) async throws -> XTimeline {
+        var query = "conversation_id:\(conversationID)"
+        if let handle {
+            query += " (from:\(handle) OR to:\(handle) OR @\(handle))"
+        }
+        var search = URLComponents()
+        search.path = "tweets/search/recent"
+        search.queryItems = [URLQueryItem(name: "max_results", value: "100"), URLQueryItem(name: "query", value: query)]
+        if let sinceID { search.queryItems?.append(URLQueryItem(name: "since_id", value: sinceID)) }
+        return try await send("GET", "\(search.string!)&\(Self.postFields)")
     }
 
     /// Fresh copies of specific posts, for their latest like and reply counts. Up to 100 IDs.

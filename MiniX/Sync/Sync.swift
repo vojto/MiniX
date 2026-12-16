@@ -78,15 +78,24 @@ struct Sync {
             sortBy: [SortDescriptor(\.createdAt)]
         ))
 
-        // New replies. Only "newer than X" when X is recent enough for X's search to accept it.
+        guard let handle = accountStore.accounts.first(where: { $0.id == accountID })?.handle, !handle.isEmpty else {
+            throw XAuth.Failure(message: "Missing account handle. Sign in again to refresh this thread.")
+        }
+
+        // Put the root first so the 100-ID lookup limit never drops it.
+        let ownReplies = posts.filter { !$0.isRoot && $0.authorID == accountID }
+        let ids = [conversationID] + ownReplies.suffix(99).map(\.id)
+        let refreshed = try await client.lookup(ids)
+        try save(refreshed)
+
+        // Only fetch the whole conversation when we know this account started it.
+        let starter = posts.first { $0.isRoot }?.authorID
+            ?? refreshed.posts.first { $0.id == conversationID }?.author_id
+        let ownThread = starter == accountID
         let newest = posts.last
         let sinceID = newest.flatMap { Date.now.timeIntervalSince($0.createdAt) < Self.searchWindow ? $0.id : nil }
-        let replies = try await client.thread(conversationID, since: sinceID)
+        let replies = try await client.thread(conversationID, involving: ownThread ? nil : handle, since: sinceID)
         try save(replies)
-
-        // Fresh numbers for the first post and your own posts: those are the ones you care about.
-        let ids = Set([conversationID] + posts.filter { $0.authorID == accountID }.map(\.id))
-        try save(try await client.lookup(Array(ids)))
 
         // The thread sits in the list by its newest post in your part of it, so strangers
         // chatting elsewhere in a big thread don't keep pushing it to the top.
@@ -94,13 +103,12 @@ struct Sync {
             predicate: #Predicate { $0.conversationID == conversationID },
             sortBy: [SortDescriptor(\.createdAt)]
         ))
-        let handle = accountStore.accounts.first { $0.id == accountID }?.handle
         if let latest = ThreadBranch.posts(all, accountID: accountID, handle: handle).last?.createdAt {
             thread.lastActivityAt = latest
         }
         thread.lastFetchedAt = .now
         try context.save()
-        Log.info("sync", "Thread \(conversationID): \(posts.count) post(s) before, \(replies.posts.count) from search (since_id \(sinceID == nil ? "not used" : "used")), \(ids.count) number(s) refreshed")
+        Log.info("sync", "Thread \(conversationID): \(posts.count) post(s) before, \(replies.posts.count) from search (\(ownThread ? "whole thread" : "account only"), since_id \(sinceID == nil ? "not used" : "used")), \(ids.count) number(s) refreshed")
     }
 
     // MARK: Sending
