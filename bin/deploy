@@ -24,7 +24,7 @@ echo "Quitting the running app…"
 pkill -x "$APP_NAME" || true
 while pgrep -xq "$APP_NAME"; do sleep 0.2; done
 
-echo "Installing to $INSTALLED_APP…"
+echo "Installing to ${INSTALLED_APP}…"
 rm -rf "$INSTALLED_APP"
 ditto "$BUILT_APP" "$INSTALLED_APP"
 
