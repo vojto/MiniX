@@ -34,6 +34,9 @@ struct NewPostView: View {
                 onSent: showPostedNote
             )
         }
+        // Here rather than in MainView's selection, so it also shows when archiving or
+        // deleting the open thread switches to New Post.
+        .onAppear { Log.info("ui", "Opened New Post") }
         .navigationTitle("New Post")
         .navigationSubtitle("Posting as @\(accountHandle)")
     }
