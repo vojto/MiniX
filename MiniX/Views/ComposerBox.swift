@@ -59,7 +59,7 @@ struct ComposerBox: View {
                     }
                 }
             if !images.isEmpty {
-                AttachedImagesRow(images: images) { id in images.removeAll { $0.id == id } }
+                AttachedImagesRow(images: images, onRemove: removeImage)
             }
             HStack(spacing: 14) {
                 Text("\(caption) · ⌘↩ to send")
@@ -88,7 +88,7 @@ struct ComposerBox: View {
         }
         .padding(16)
         .onAppear(perform: startWatchingPaste)
-        .onDisappear(perform: stopWatchingPaste)
+        .onDisappear(perform: close)
         .alert(problem?.title ?? "", isPresented: .constant(problem != nil)) {
             Button("OK") { problem = nil }
         } message: {
@@ -100,7 +100,7 @@ struct ComposerBox: View {
 
     /// Adds an image from dropped or pasted bytes. Turning it into an upload-ready file can
     /// take a moment for big photos, so it happens off the main thread.
-    private func attach(_ data: Data) {
+    private func attach(_ data: Data, from source: String) {
         Task {
             do {
                 let image = try await Task.detached { try PostImage(data: data) }.value
@@ -109,9 +109,9 @@ struct ComposerBox: View {
                     return
                 }
                 images.append(image)
-                Log.info("ui", "Attached an image, \(image.data.count / 1024) KB")
+                Log.info("ui", "Attached an image (\(source)), \(image.data.count / 1024) KB, \(images.count) attached")
             } catch {
-                Log.error("ui", "Couldn't attach an image: \(error.localizedDescription)")
+                Log.error("ui", "Couldn't attach an image (\(source), \(data.count / 1024) KB): \(error.localizedDescription)")
                 problem = Problem(title: "Couldn't add the image", message: error.localizedDescription)
             }
         }
@@ -121,13 +121,13 @@ struct ComposerBox: View {
     private func loadDropped(_ provider: NSItemProvider) {
         if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
             _ = provider.loadDataRepresentation(for: .image) { data, _ in
-                if let data { Task { @MainActor in attach(data) } }
+                if let data { Task { @MainActor in attach(data, from: "drop") } }
             }
         } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             _ = provider.loadDataRepresentation(for: .fileURL) { data, _ in
                 guard let data, let url = URL(dataRepresentation: data, relativeTo: nil),
                       let contents = try? Data(contentsOf: url) else { return }
-                Task { @MainActor in attach(contents) }
+                Task { @MainActor in attach(contents, from: "file drop") }
             }
         }
     }
@@ -141,10 +141,24 @@ struct ComposerBox: View {
                   event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
                   event.charactersIgnoringModifiers == "v",
                   let data = ImagePaste.imageData() else { return event }
-            attach(data)
+            attach(data, from: "paste")
             return ImagePaste.hasText() ? event : nil
         }
         #endif
+    }
+
+    private func removeImage(_ id: PostImage.ID) {
+        images.removeAll { $0.id == id }
+        Log.info("ui", "Removed an attached image, \(images.count) left")
+    }
+
+    /// Images aren't saved with the draft, so leaving the composer (another thread, New Post,
+    /// closing the window) drops them. Logged so a post that went out without them can be explained.
+    private func close() {
+        if !images.isEmpty {
+            Log.info("ui", "Composer closed, dropped \(images.count) unsent image(s)")
+        }
+        stopWatchingPaste()
     }
 
     private func stopWatchingPaste() {
