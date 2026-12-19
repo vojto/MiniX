@@ -39,14 +39,9 @@ struct MainView: View {
             set: { newValue in
                 guard let accountID = selectedAccountID else { return }
                 selectionByAccount[accountID] = newValue
-                switch newValue {
-                case .conversation(let conversationID):
+                if case .conversation(let conversationID) = newValue {
                     Log.info("ui", "Opened thread \(conversationID)")
                     markRead(accountID, conversationID)
-                case .newPost:
-                    Log.info("ui", "Opened New Post")
-                case nil:
-                    break
                 }
             }
         )

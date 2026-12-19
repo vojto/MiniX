@@ -126,7 +126,10 @@ struct ComposerBox: View {
         } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             _ = provider.loadDataRepresentation(for: .fileURL) { data, _ in
                 guard let data, let url = URL(dataRepresentation: data, relativeTo: nil),
-                      let contents = try? Data(contentsOf: url) else { return }
+                      let contents = try? Data(contentsOf: url) else {
+                    Log.error("ui", "Couldn't read a dropped file")
+                    return
+                }
                 Task { @MainActor in attach(contents, from: "file drop") }
             }
         }
